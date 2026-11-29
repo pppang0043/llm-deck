@@ -41,6 +41,9 @@ static bool auto_off = false;
 // 들어 올리면 꺼진 화면을 켜고, 깊은 잠에서도 깨운다
 static bool pickup_wake = true;
 static bool limit_alerts = true;
+// 미러링을 시작하면 나눠 쓰기로 시작하는지, PC 에서 고른 ORCA 세션을 기기가 따라가는지 (둘 다 예전 동작이 기본)
+static bool mirror_auto_split = true;
+static bool mirror_follow_pc = true;
 static bool sd_photos = true;
 static bool sd_videos = true;
 // 화면 보호기가 켜지기까지 분 (0 이면 끔)
@@ -84,6 +87,7 @@ static lv_obj_t *wifi_value, *ble_value, *spk_value, *battery_value, *sd_value;
 static lv_obj_t *bright_slider, *bright_value;
 static lv_obj_t *mic_sw;
 static void (*mic_handler)(bool on) = nullptr;
+static lv_obj_t *mir_split_sw, *mir_follow_sw;
 static lv_obj_t *rotate_sw, *restore_sw, *sound_sw, *mirror_sw, *dim_sw, *off_sw, *alert_sw, *sd_sw, *sd_video_sw;
 static lv_obj_t *pickup_sw;
 static lv_obj_t *saver_lbl, *cam_value;
@@ -148,6 +152,8 @@ void settings_init() {
   auto_off = prefs.getBool("auto_off", false);
   pickup_wake = prefs.getBool("pickup", true);
   limit_alerts = prefs.getBool("lim_alert", true);
+  mirror_auto_split = prefs.getBool("mir_split", true);
+  mirror_follow_pc = prefs.getBool("mir_follow", true);
   sd_photos = prefs.getBool("sd_photos", true);
   sd_videos = prefs.getBool("sd_videos", true);
   saver_min = prefs.getUChar("saver_min", 5);
@@ -235,6 +241,14 @@ bool settings_pickup_wake() {
 
 bool settings_limit_alerts() {
   return limit_alerts;
+}
+
+bool settings_mirror_auto_split() {
+  return mirror_auto_split;
+}
+
+bool settings_mirror_follow_pc() {
+  return mirror_follow_pc;
 }
 
 bool settings_sd_photos() {
@@ -516,6 +530,16 @@ static void mic_changed(lv_event_t *e) {
 
 void settings_set_mic_handler(void (*handler)(bool on)) {
   mic_handler = handler;
+}
+
+static void mir_split_changed(lv_event_t *e) {
+  mirror_auto_split = lv_obj_has_state(mir_split_sw, LV_STATE_CHECKED);
+  prefs.putBool("mir_split", mirror_auto_split);
+}
+
+static void mir_follow_changed(lv_event_t *e) {
+  mirror_follow_pc = lv_obj_has_state(mir_follow_sw, LV_STATE_CHECKED);
+  prefs.putBool("mir_follow", mirror_follow_pc);
 }
 
 static void restore_changed(lv_event_t *e) {
@@ -867,7 +891,12 @@ static void build_display(lv_obj_t *parent) {
   rotate_sw = add_switch(add_row(p, "자동 회전", "기울이면 따라 돌기"), auto_rotate, rotate_changed);
   restore_sw = add_switch(add_row(p, "회전 되돌리기", "손으로 돌려도 5분 뒤 원래대로"), rotate_restore,
                           restore_changed);
+  mir_split_sw = add_switch(add_row(p, "미러링 때 나눠 쓰기", "시작하면 기기는 사용량"), mirror_auto_split,
+                            mir_split_changed);
+  mir_follow_sw = add_switch(add_row(p, "PC 선택 따라가기", "미러링 중 PC 의 ORCA 세션"), mirror_follow_pc,
+                             mir_follow_changed);
   add_note(p, "화면 보호기는 시계를 30초마다 옮기고 밝기를 낮춰 화면 잔상과 백라이트 닳음을 줄입니다.");
+  add_note(p, "미러링 때 나눠 쓰기: 끄면 미러링을 시작해도 기기 LCD 가 PC 창과 같은 화면으로 남습니다 (지금 하던 화면 유지). PC 선택 따라가기: 끄면 PC 에서 ORCA 세션을 골라도 기기 화면이 ORCA 로 바뀌거나 팝업이 열리지 않습니다.");
   add_note(p, "회전 되돌리기: 화면 위 회전 버튼으로 돌린 뒤 기기를 5분 동안 같은 방향으로 세워 두면, 기울기에 맞는 방향으로 돌아옵니다 (자동 회전이 켜져 있을 때).");
 }
 
@@ -927,13 +956,13 @@ static void build_info(lv_obj_t *parent) {
   lv_obj_set_style_text_line_space(info_text, 6, 0);
 }
 
-// 알림 기록: 화면에 잠깐 떴던 알림 (최근 것부터, 켜 있는 동안만 남는다)
+// 알림 기록: 화면에 떴던 알림과 ORCA 완료 알림 (최근 것부터, 켜 있는 동안만 남는다)
 static void build_alerts(lv_obj_t *parent) {
   lv_obj_t *p = add_sub_page(parent, PAGE_ALERTS, "알림 기록");
   alerts_text = add_note_label(p, "");
   lv_obj_set_style_text_color(alerts_text, lv_color_white(), 0);
   lv_obj_set_style_text_line_space(alerts_text, 6, 0);
-  add_note(p, "기기를 다시 켜면 지워집니다.");
+  add_note(p, "지나간 알림 전체입니다 (읽음 처리한 것 포함). 기기를 다시 켜면 지워집니다.\n아직 읽지 않은 새 알림은 화면 위를 쓸어내려 봅니다.");
 }
 
 // ORCA 버튼: 세션 팝업 버튼을 누른 횟수 (많은 순). 배치를 정할 때 본다
@@ -1258,6 +1287,8 @@ void settings_refresh() {
   set_checked(off_sw, auto_off);
   set_checked(pickup_sw, pickup_wake);
   set_checked(alert_sw, limit_alerts);
+  set_checked(mir_split_sw, mirror_auto_split);
+  set_checked(mir_follow_sw, mirror_follow_pc);
   set_checked(sound_sw, mic_sound);
   set_checked(sd_sw, sd_photos);
   set_checked(sd_video_sw, sd_videos);

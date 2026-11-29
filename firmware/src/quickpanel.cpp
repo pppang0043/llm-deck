@@ -16,7 +16,7 @@ struct QuickPanel {
   lv_obj_t *title = nullptr, *close = nullptr, *sleep = nullptr, *drive = nullptr, *pc = nullptr, *hint = nullptr;
   lv_obj_t *sleep_name = nullptr, *sleep_detail = nullptr, *drive_name = nullptr, *drive_detail = nullptr;
   lv_obj_t *pc_name = nullptr, *pc_detail = nullptr;
-  lv_obj_t *notices = nullptr, *notice_text = nullptr, *banner = nullptr, *banner_text = nullptr;
+  lv_obj_t *notices = nullptr, *notice_text = nullptr, *read_all = nullptr, *banner = nullptr, *banner_text = nullptr;
   lv_obj_t *status = nullptr, *status_text = nullptr, *status_anchor = nullptr;
   bool tracking = false, header_touch = false;
   bool open = false;
@@ -44,6 +44,17 @@ static void close(QuickPanel &p) {
 }
 
 static void close_clicked(lv_event_t *e) { close(*(QuickPanel *)lv_event_get_user_data(e)); }
+
+static void refresh_counts();
+// 알림은 이 버튼으로만 읽음 처리한다 (밝기·절전만 만지러 연 경우 남아 있게)
+static void read_all_clicked(lv_event_t *) {
+  if (inbox) inbox->clear();
+  for (QuickPanel &p : panels) {
+    if (p.notice_text) lv_label_set_text(p.notice_text, "새 알림이 없습니다");
+    if (p.read_all) lv_obj_add_flag(p.read_all, LV_OBJ_FLAG_HIDDEN);
+  }
+  refresh_counts();
+}
 
 static void sleep_clicked(lv_event_t *) {
   for (QuickPanel &p : panels) close(p);
@@ -145,8 +156,18 @@ static void build(QuickPanel &p) {
   lv_obj_remove_style_all(p.notices);
   lv_obj_set_scroll_dir(p.notices, LV_DIR_VER);
   lv_obj_clear_flag(p.notices, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_flex_flow(p.notices, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(p.notices, 8, 0);
   p.notice_text = label(p.notices, "새 알림이 없습니다", &font_ko_14, 0xB8E0CD);
   lv_label_set_long_mode(p.notice_text, LV_LABEL_LONG_WRAP);
+  p.read_all = lv_btn_create(p.notices);
+  lv_obj_set_size(p.read_all, LV_SIZE_CONTENT, 30);
+  lv_obj_set_style_pad_hor(p.read_all, 10, 0);
+  lv_obj_set_style_radius(p.read_all, 6, 0);
+  lv_obj_set_style_shadow_width(p.read_all, 0, 0);
+  lv_obj_set_style_bg_color(p.read_all, lv_color_hex(0x2A3038), 0);
+  lv_obj_center(label(p.read_all, "모두 읽음", &font_ko_14, 0xE9EDF1));
+  lv_obj_add_event_cb(p.read_all, read_all_clicked, LV_EVENT_CLICKED, nullptr);
 
   p.sleep = lv_btn_create(p.sheet);
   lv_obj_remove_style_all(p.sleep);
@@ -213,9 +234,11 @@ static void open_panel(QuickPanel &p) {
   if (!p.overlay) build(p);
   char *snapshot = (char *)ps_malloc(CompletionInbox::SNAPSHOT_SIZE);
   if (snapshot) {
-    if (inbox) inbox->take(snapshot, CompletionInbox::SNAPSHOT_SIZE);
+    if (inbox) inbox->snapshot(snapshot, CompletionInbox::SNAPSHOT_SIZE);
     else snapshot[0] = 0;
     lv_label_set_text(p.notice_text, snapshot[0] ? snapshot : "새 알림이 없습니다");
+    if (snapshot[0]) lv_obj_clear_flag(p.read_all, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(p.read_all, LV_OBJ_FLAG_HIDDEN);
     free(snapshot);
     hide_banners(nullptr);
     refresh_counts();
@@ -280,7 +303,8 @@ void quickpanel_notify(const char *text) {
   inbox->push(text);
   refresh_counts();
   display_poke();
-  // 이미 알림을 보는 중이면 새 완료 문구도 그 자리에서 읽음 처리한다.
+  ui_log_alert(text);  // 읽음 처리한 뒤에도 설정 > 알림 기록에서 다시 볼 수 있게
+  // 이미 알림을 보는 중이면 새 완료 문구를 그 자리 목록에 더한다.
   for (QuickPanel &p : panels) if (p.open) { open_panel(p); return; }
   for (QuickPanel &p : panels) {
     if (!p.banner) {

@@ -126,8 +126,8 @@ def collect(pages: list, data: dict | None) -> dict | None:
                 values[label] = fmt_usd(sum(matching))
         columns.append((provenance.get("title") or page["name"], values))
     labels = list(dict.fromkeys(bar["label"] for page in limits for bar in page["bars"]))
-    return {"name": "Usage Value", "title": "Token Value", "note": "USD",
+    return {"name": "Usage Value", "title": "토큰 환산", "note": "USD",
             "side": True, "usage_value": True,
             "table": [[""] + [title for title, _ in columns]] +
                      [[label] + [values.get(label, "환산불가") for _, values in columns] for label in labels],
-            "sub": "API 환산 · 청구 아님\n같은 구간의 이 PC 기록"}
+            "sub": "토큰 환산 · 청구 아님\n같은 구간의 이 PC 기록"}

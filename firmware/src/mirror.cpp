@@ -16,6 +16,7 @@
 #include "usb_link.h"
 #include "video.h"
 #include "quickpanel.h"
+#include "settings.h"
 
 // 창이 이만큼 아무 말이 없으면 (닫혔거나 도우미가 꺼짐) 끈다
 #define KEEP_MS 6000
@@ -42,7 +43,7 @@ static int grab_w, grab_h;
 static volatile bool busy = false;  // 줄이기·보내는 중
 static uint32_t until_ms = 0;
 // 나눠 쓰기: 켜면 기기 LCD 에는 사용량을 따로 보여 주고, PC 창은 원래 화면을 혼자 쓴다.
-// 미러링이 시작될 때마다 켜진 채로 시작하고, 구독제 화면의 작은 "합치기"/"분리" 버튼으로 켜고 끈다.
+// 미러링이 시작될 때마다 설정(미러링 때 나눠 쓰기, 기본 켬) 값으로 시작하고, 구독제 화면의 작은 "합치기"/"분리" 버튼으로 켜고 끈다.
 static bool split_on = true;
 static bool select_start_view = false;
 static uint32_t split_sent_ms = 0;  // 나눠 쓰기 상태를 PC 에 알린 시각 (0 = 바로 알린다)
@@ -154,12 +155,21 @@ static void send_task(void *) {
 
 // ---- 미러링 중 기기 화면 (display_device_screen) ----
 
-static lv_obj_t *dev_clock, *dev_body, *dev_btn;
+static lv_obj_t *dev_clock, *dev_body, *dev_btn, *dev_mic;
 static uint32_t dev_version = 0;
 static int dev_w = 0, dev_h = 0;
 static lv_obj_t *dev_title = nullptr;
 static lv_obj_t *dev_ring = nullptr;  // 두 번 탭을 알아들었다는 표시
 static lv_point_t ring_at;
+
+// 받아쓰기 시작, 말하는 중이면 PC 커서 자리에 입력 (두 번 탭과 버튼이 같이 쓴다)
+static void toggle_dictate() {
+  if (askpanel_talk_state() != ASK_TALKING) {
+    askpanel_press(true);
+  } else if (askpanel_dictating()) {
+    askpanel_release();
+  }
+}
 
 static void device_build() {
   lv_obj_t *scr = display_device_screen();
@@ -180,6 +190,20 @@ static void device_build() {
   lv_obj_set_style_text_color(dev_clock, lv_color_hex(0x8A939E), 0);
   dev_btn = ui_split_button(scr);
   lv_obj_align(dev_btn, LV_ALIGN_TOP_RIGHT, -6, 4);
+  // 두 번 탭은 숨은 조작이라 목적지를 적은 버튼도 둔다
+  dev_mic = lv_btn_create(scr);
+  lv_obj_set_size(dev_mic, LV_SIZE_CONTENT, 24);
+  lv_obj_set_style_pad_hor(dev_mic, 8, 0);
+  lv_obj_set_style_pad_ver(dev_mic, 0, 0);
+  lv_obj_set_style_radius(dev_mic, 6, 0);
+  lv_obj_set_style_shadow_width(dev_mic, 0, 0);
+  lv_obj_set_ext_click_area(dev_mic, 8);
+  lv_obj_t *mic_lbl = lv_label_create(dev_mic);
+  lv_obj_set_style_text_font(mic_lbl, &font_ko_14, 0);
+  lv_obj_set_style_text_color(mic_lbl, lv_color_white(), 0);
+  lv_label_set_text(mic_lbl, "");
+  lv_obj_center(mic_lbl);
+  lv_obj_add_event_cb(dev_mic, [](lv_event_t *) { toggle_dictate(); }, LV_EVENT_CLICKED, NULL);
   // 사용량 페이지들 (위아래로 넘긴다)
   dev_body = lv_tileview_create(scr);
   lv_obj_set_style_bg_color(dev_body, lv_color_hex(0x101418), 0);
@@ -224,11 +248,7 @@ static void device_dictate() {
   lv_obj_t *hit = lv_indev_search_obj(display_device_screen(), &at);
   if (hit && lv_obj_check_type(hit, &lv_btn_class)) return;
   show_ring(at);
-  if (askpanel_talk_state() != ASK_TALKING) {
-    askpanel_press(true);
-  } else if (askpanel_dictating()) {
-    askpanel_release();
-  }
+  toggle_dictate();
 }
 
 // 받아쓰기 버튼이 없는 화면이라 제목 자리에 진행을 보인다
@@ -237,7 +257,7 @@ static void device_title() {
   int st = askpanel_talk_state(), step = askpanel_dictate_step();
   const char *text = ui_status_text();  // 평소에는 미러링 화면과 같은 연결 상태 (USB, Wi-Fi)
   if (st == ASK_TALKING) {
-    text = step == DICTATE_PREPARING ? "마이크 준비 중..." : LV_SYMBOL_AUDIO " 말하세요";
+    text = step == DICTATE_PREPARING ? "마이크 준비 중..." : LV_SYMBOL_AUDIO " 말하세요 → PC 커서";
   } else if (step == DICTATE_WRITING) {
     text = "받아 적는 중...";
   } else if (st == ASK_NO_PC) {
@@ -247,11 +267,14 @@ static void device_title() {
   }
   // 같은 값을 넣어도 LVGL 은 다시 그린다. loop 마다 도는 곳이라 바뀔 때만 넣는다 (아니면 기기 LCD 를 쉬지 않고 그린다)
   if (strcmp(lv_label_get_text(dev_title), text)) lv_label_set_text(dev_title, text);
-  static bool was_talking = false;
+  static int was_talking = -1;
   bool talking = st == ASK_TALKING;
   if (talking != was_talking) {
     was_talking = talking;
     lv_obj_set_style_text_color(dev_title, talking ? lv_color_white() : lv_color_hex(0x8A939E), 0);
+    // 버튼 글자 폭이 바뀌므로 위치는 device_refresh 가 1초 안에 다시 맞춘다
+    lv_label_set_text(lv_obj_get_child(dev_mic, 0), talking ? "PC 커서에 입력" : "받아쓰기 → PC 커서");
+    lv_obj_set_style_bg_color(dev_mic, talking ? lv_color_hex(0xC0392B) : lv_color_hex(0x2E7D5B), 0);
   }
   // 글자 너비만큼만 차지하고 바로 오른쪽에 마이크 표시. 시계까지 자리가 모자라면 글자를 줄인다
   int room = LV_MAX(1, lv_obj_get_x(dev_clock) - 16 - pcmic_device_width());
@@ -278,7 +301,9 @@ static void device_refresh() {
   }
   int w = display_width(), h = display_height();
   lv_obj_update_layout(dev_btn);
-  lv_obj_t *status = quickpanel_status_before(dev_btn);
+  lv_obj_update_layout(dev_mic);
+  lv_obj_align_to(dev_mic, dev_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_obj_t *status = quickpanel_status_before(dev_mic);
   lv_obj_align_to(dev_clock, status, LV_ALIGN_OUT_LEFT_MID, -8, 0);
   lv_obj_update_layout(dev_clock);
   if (dev_version == ui_usage_version() && dev_w == w && dev_h == h && lv_obj_get_child_cnt(dev_body)) return;
@@ -304,7 +329,7 @@ void mirror_keep(bool on) {
   if (changed) Serial.printf("[mirror] %s\n", on ? "on" : "off");
   // 새로 연결되면 기본은 나눠 쓰기 (기기 LCD 에는 사용량)
   if (changed && on) {
-    split_on = true;
+    split_on = settings_mirror_auto_split();
     split_sent_ms = 0;
     select_start_view = true;
   }
@@ -345,7 +370,7 @@ void mirror_loop() {
   // 처음 상태가 미러링 시작보다 늦게 와도 첫 화면을 고른다. 이후 상태 갱신은 화면을 바꾸지 않는다.
   if (select_start_view && orcapanel_received()) {
     select_start_view = false;
-    if (orcapanel_running()) ui_show("orca");
+    if (orcapanel_running() && split_on) ui_show("orca");
   }
   if (show_orca) {
     show_orca = false;

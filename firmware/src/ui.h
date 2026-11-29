@@ -51,6 +51,8 @@ void ui_toast_loop();
 // 지금까지 뜬 알림 (최근 것부터 최대 30개, 한 줄에 하나: "14:05  내용"). 설정 > 알림 기록.
 #define TOAST_HISTORY_SIZE 3200
 void ui_toast_history(char *out, size_t size);
+// 화면에 띄우지 않고 알림 기록에만 남긴다 (ORCA 완료 알림처럼 따로 보이는 것). LVGL 을 건드리지 않는다.
+void ui_log_alert(const char *text);
 
 // 화면 바꾸기: "home" / "usage" / "info"(설정 > 정보) / "settings" / "shortcuts"(= "programs") / "keywords" / "pc" / "ask" / "orca"
 void ui_show(const char *name);

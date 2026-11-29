@@ -17,7 +17,6 @@
 #include "settings.h"
 #include "quickpanel.h"
 #include "toast_queue.h"
-#include "usage_swipe.h"
 
 // LVGL 은 잠금이 없어 화면을 그리는 태스크(loop)에서만 써야 한다. 다른 태스크에서 건드리면 메모리가 망가져 한참 뒤
 // 엉뚱한 곳에서 죽는다. 그런 호출은 화면을 건드리지 않고 돌아가며, 이름마다 한 번만 로그에 남긴다.
@@ -806,7 +805,7 @@ void ui_refresh_talk() {
   if (st == ASK_TALKING && step == DICTATE_PREPARING) {
     text = wide ? "마이크\n준비\n중..." : "마이크 준비 중...";
   } else if (st == ASK_TALKING) {
-    text = wide ? LV_SYMBOL_AUDIO "\n말하\n세요\n\n다시\n누르면\n입력" : LV_SYMBOL_AUDIO "  말하세요... 다시 누르면 입력";
+    text = wide ? LV_SYMBOL_AUDIO "\n말하\n세요\n\n다시\n누르면\nPC\n커서에" : LV_SYMBOL_AUDIO "  말하세요... 다시 누르면 PC 커서에 입력";
   } else if (step == DICTATE_WRITING) {
     text = wide ? "받아\n적는\n중..." : "받아 적는 중...";
   } else if (st == ASK_NO_PC) {
@@ -814,7 +813,7 @@ void ui_refresh_talk() {
   } else if (st == ASK_NO_MIC) {
     text = wide ? "PC\n마이크\n없음" : "PC 마이크 없음";
   } else {
-    text = wide ? LV_SYMBOL_AUDIO "\n받아\n쓰기\n\n눌러서\n말하기" : LV_SYMBOL_AUDIO "  눌러서 받아쓰기";
+    text = wide ? LV_SYMBOL_AUDIO "\n받아\n쓰기\n\nPC\n커서로" : LV_SYMBOL_AUDIO "  눌러서 받아쓰기 → PC 커서";
   }
   lv_label_set_text(mic_lbl, text);
   lv_obj_center(mic_lbl);
@@ -860,18 +859,29 @@ static void easy_paging(lv_event_t *e) {
   }
 }
 
-static void usage_value_gesture(lv_event_t *e) {
-  lv_obj_t *tv = lv_event_get_current_target(e);
-  lv_obj_t *active = lv_tileview_get_tile_act(tv);
-  if (!active || lv_obj_get_height(tv) <= 0) return;
-  intptr_t kind = (intptr_t)lv_obj_get_user_data(active);  // 1: %, 2: 같은 구간 토큰 환산
-  lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
-  int col = usage_swipe_column(dir == LV_DIR_RIGHT, dir == LV_DIR_LEFT, kind == 1 || kind == 2, kind == 2 ? 1 : 0);
-  if (col < 0) return;
-  uint8_t row = lv_obj_get_y(active) / lv_obj_get_height(tv);
-  lv_obj_set_tile_id(tv, col, row, LV_ANIM_OFF);
-  lv_event_stop_bubbling(e);  // % 오른쪽 스와이프가 홈으로 전달되지 않게 한다.
-  lv_indev_wait_release(lv_indev_get_act());
+// 구독 한도 % 와 토큰 환산은 같은 줄의 두 칸이다. 오른쪽 밀기는 어디서나 뒤로이므로 전환은 버튼으로 한다.
+static void usage_mode_clicked(lv_event_t *e) {
+  lv_obj_t *page = (lv_obj_t *)lv_event_get_user_data(e);
+  lv_obj_t *tv = lv_obj_get_parent(page);
+  int h = lv_obj_get_height(tv), w = lv_obj_get_width(tv);
+  if (h <= 0 || w <= 0) return;
+  lv_obj_set_tile_id(tv, lv_obj_get_x(page) / w ? 0 : 1, lv_obj_get_y(page) / h, LV_ANIM_OFF);
+}
+
+// 페이지 오른쪽 아래에 떠 있는 작은 전환 버튼 (나눠 쓰기 버튼과 같은 모양)
+static void add_usage_mode_btn(lv_obj_t *page, const char *text) {
+  lv_obj_t *btn = lv_btn_create(page);
+  lv_obj_add_flag(btn, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_size(btn, LV_SIZE_CONTENT, 28);
+  lv_obj_set_style_pad_hor(btn, 10, 0);
+  lv_obj_set_style_pad_ver(btn, 0, 0);
+  lv_obj_set_style_radius(btn, 6, 0);
+  lv_obj_set_style_shadow_width(btn, 0, 0);
+  lv_obj_set_style_bg_color(btn, COLOR_MIC_OFF, 0);
+  lv_obj_set_ext_click_area(btn, 8);
+  lv_obj_center(add_label(btn, text, &font_ko_14, lv_color_white()));
+  lv_obj_align(btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  lv_obj_add_event_cb(btn, usage_mode_clicked, LV_EVENT_CLICKED, page);
 }
 
 static void screen_gesture(lv_event_t *e) {
@@ -1365,12 +1375,6 @@ void ui_set_usage(JsonArrayConst services) {
 // 원래 화면이면 첫 페이지 제목 옆에 나눠 쓰기 버튼을 둔다 (기기 화면은 위쪽 줄에 따로 있다).
 static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool main_screen, uint32_t *side_rows,
                                  uint8_t first_row) {
-  // LVGL은 GESTURE_BUBBLE 체인을 먼저 올라가서 이벤트 대상을 정한다.
-  // tileview에서 잡고, 처리하지 않은 제스처만 기존 화면 뒤로 가기로 보낸다.
-  lv_obj_clear_flag(tv, LV_OBJ_FLAG_GESTURE_BUBBLE);
-  lv_obj_add_flag(tv, LV_OBJ_FLAG_EVENT_BUBBLE);
-  lv_obj_remove_event_cb(tv, usage_value_gesture);
-  lv_obj_add_event_cb(tv, usage_value_gesture, LV_EVENT_GESTURE, NULL);
   uint8_t index = first_row;
   no_history = !main_screen;
   // 구독 한도 페이지가 둘 이상이면 처음 것 자리에 "구독제" 한 페이지로 모은다
@@ -1394,12 +1398,12 @@ static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool mai
     if (side) {
       bool value = svc["usage_value"] == true;
       ((lv_tileview_tile_t *)prev)->dir = value ? LV_DIR_VER : (lv_dir_t)(LV_DIR_VER | LV_DIR_RIGHT);
-      if (value) lv_obj_set_user_data(prev, (void *)(intptr_t)1);
       *side_rows |= 1u << (index - 1);
       page = add_page(tv, index - 1, 1);
       if (value) {
         ((lv_tileview_tile_t *)page)->dir = LV_DIR_NONE;
-        lv_obj_set_user_data(page, (void *)(intptr_t)2);
+        add_usage_mode_btn(prev, "토큰 환산");
+        add_usage_mode_btn(page, "구독 한도 %");
       }
     } else {
       page = prev = add_page(tv, index);
@@ -1684,7 +1688,7 @@ struct ToastLog {
 static ToastLog *toast_log = nullptr;
 static int toast_log_head = 0, toast_log_count = 0;
 
-static void log_toast(const char *text) {
+void ui_log_alert(const char *text) {
   if (!toast_log) toast_log = (ToastLog *)ps_calloc(TOAST_LOG, sizeof(ToastLog));
   if (!toast_log) return;
   char line[96];
@@ -1752,7 +1756,7 @@ void ui_toast(const char *text, uint32_t ms) {
     if (!queued) Serial.printf("[ui] toast dropped from %s: queue full\n", pcTaskGetName(NULL));
     return;
   }
-  log_toast(text);
+  ui_log_alert(text);
   if (!toast) {
     // 모든 화면(카메라 포함) 위에 뜨는 알림
     toast = lv_obj_create(lv_layer_sys());

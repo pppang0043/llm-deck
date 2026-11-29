@@ -65,15 +65,15 @@ void askpanel_refresh() {
   // 가로 화면의 버튼은 좁아서 작은 글씨로 여러 줄로 쓴다
   lv_obj_set_style_text_font(talk_lbl, wide ? &font_ko_14 : &font_ko_20, 0);
   if (wide) {
-    lv_label_set_text(talk_lbl, st == ASK_TALKING ? LV_SYMBOL_AUDIO "\n\n다\n말하면\n다시\n누르기"
+    lv_label_set_text(talk_lbl, st == ASK_TALKING ? LV_SYMBOL_AUDIO "\nClaude\n질문\n\n다\n말하면\n다시\n누르기"
                                 : st == ASK_NO_PC ? "PC\n연결\n없음"
                                 : st == ASK_NO_MIC ? "PC\n마이크\n없음"
-                                                   : LV_SYMBOL_AUDIO "\n\n눌러서\n말하기");
+                                                   : LV_SYMBOL_AUDIO "\nClaude\n질문\n\n눌러서\n말하기");
   } else {
-    lv_label_set_text(talk_lbl, st == ASK_TALKING ? LV_SYMBOL_AUDIO "  다 말하면 다시 누르기"
+    lv_label_set_text(talk_lbl, st == ASK_TALKING ? LV_SYMBOL_AUDIO "  Claude 질문 · 다 말하면 다시 누르기"
                                 : st == ASK_NO_PC ? "PC 연결 없음"
                                 : st == ASK_NO_MIC ? "PC 마이크 없음"
-                                                   : LV_SYMBOL_AUDIO "  눌러서 말하기");
+                                                   : LV_SYMBOL_AUDIO "  눌러서 Claude 에 질문");
   }
   ui_refresh_talk();
 }
