@@ -25,6 +25,10 @@ bool settings_pickup_wake();
 uint32_t settings_saver_ms();
 // 사용률이 80%, 90% 를 넘거나 초기화되면 알릴지
 bool settings_limit_alerts();
+// 미러링을 시작하면 나눠 쓰기(기기 LCD 는 사용량)로 시작할지 (기본 켬)
+bool settings_mirror_auto_split();
+// 미러링 중 PC 에서 고른 ORCA 세션을 따라 기기 화면을 ORCA 로 바꾸고 팝업을 열지 (기본 켬)
+bool settings_mirror_follow_pc();
 
 // 연결 방식을 쓸지 (link.h 의 Link 값: USB / 블루투스 / Wi-Fi / 클라우드). 끈 방식으로 오는 데이터는 받지 않는다.
 bool settings_link_allowed(int link);

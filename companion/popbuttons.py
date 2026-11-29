@@ -29,7 +29,7 @@ SYNC_RETRY_S = 3  # 보드가 답이 없으면 이만큼 뒤 다시 묻는다
 SECOND_ROW = [("resume", "리슘", "/resume"), ("skill:proto-design", "proto", "/proto-design "),
               ("erase", "지우기", None), ("skills", "스킬", None)]
 CUSTOM_ID = re.compile(r"u\d+")  # 새로 만든 버튼
-THIRD_ROW = [("dictate", "녹음", None), ("tab", "Tab", None), ("tab_enter", "Tab+E", None),
+THIRD_ROW = [("dictate", "웹 녹음", None), ("tab", "Tab", None), ("tab_enter", "Tab+E", None),
              ("enter", "Enter", None), ("esc", "Esc", None)]
 
 

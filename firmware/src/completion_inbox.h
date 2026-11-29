@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <cstring>
 
-// 두 화면이 공유하는 미확인 완료 알림. 시간 경과는 읽음이 아니며, 열람만 소진한다.
+// 두 화면이 공유하는 미확인 완료 알림. 시간 경과나 패널 열기는 읽음이 아니며, "모두 읽음"(clear)만 지운다.
 class CompletionInbox {
  public:
   static constexpr unsigned CAPACITY = 8;
@@ -24,8 +24,8 @@ class CompletionInbox {
   }
   unsigned count() const { return count_; }
   const char *latest() const { return count_ ? items_[count_ - 1] : ""; }
-  // 읽는 화면에 스냅샷을 전달하고 즉시 공유 목록에서 지운다. 다른 화면/다음 열람에는 재등장하지 않는다.
-  void take(char *out, unsigned size) {
+  // 최근 것부터 이어 붙인 목록. 목록은 그대로 둔다.
+  void snapshot(char *out, unsigned size) const {
     if (!size) return;
     out[0] = 0;
     unsigned used = 0;
@@ -34,8 +34,8 @@ class CompletionInbox {
       if (n < 0 || static_cast<unsigned>(n) >= size - used) break;
       used += n;
     }
-    count_ = 0;
   }
+  void clear() { count_ = 0; }
  private:
   char items_[CAPACITY][TEXT_SIZE] = {};
   unsigned count_ = 0;

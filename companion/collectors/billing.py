@@ -47,8 +47,8 @@ def _page(columns, now):
             return "조회불가"
         return fmt_usd(value)
 
-    return {"name": "API Billing", "title": "API Cost", "note": now.strftime("UTC %H:%M"),
+    return {"name": "API Billing", "title": "API 사용 비용", "note": now.strftime("UTC %H:%M"),
             "table": [[""] + [name for name, _ in columns],
                       [now.strftime("%Y-%m")] + [cell(r, "month") for _, r in columns],
                       ["오늘"] + [cell(r, "today") for _, r in columns]],
-            "sub": "설정된 조직 · USD · UTC\nAPI 사용액 · 결제 내역 아님"}
+            "sub": "설정된 조직 · USD · UTC\nAPI 사용 비용 · 결제 내역 아님"}

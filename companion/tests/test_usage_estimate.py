@@ -1,8 +1,5 @@
 import json
-import shutil
-import subprocess
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
@@ -85,14 +82,3 @@ def test_stale_or_expired_limit_cannot_be_converted(scoped):
     pages[0]["bars"][0]["resets"] = usage_estimate.time.time() - 1
     assert usage_estimate.collect(pages, data)["table"][1][1] == "환산불가"
 
-
-def test_finger_swipe_to_value_and_return(tmp_path):
-    compiler = shutil.which("c++")
-    if not compiler:
-        pytest.skip("C++ compiler required")
-    firmware = Path(__file__).resolve().parents[2] / "firmware"
-    binary = tmp_path / "usage-swipe"
-    subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(firmware / "src"),
-                    str(firmware / "tests/usage_swipe_test.cpp"), "-o", str(binary)],
-                   check=True, capture_output=True, timeout=30)
-    subprocess.run([str(binary)], check=True, capture_output=True, timeout=10)

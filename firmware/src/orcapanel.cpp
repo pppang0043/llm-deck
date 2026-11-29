@@ -14,6 +14,7 @@
 #include "quickpanel.h"
 #include "mirror.h"
 #include "orca_pop.h"
+#include "settings.h"
 #include "usb_drive.h"
 
 LV_FONT_DECLARE(font_ko_14);
@@ -478,9 +479,13 @@ void orcapanel_refresh() {
       lv_obj_set_style_text_color(p.lbl[k], text, 0);
       if (mine) {
         int step = askpanel_dictate_step();
-        set_btn_text(p.lbl[k], !askpanel_dictating()          ? "넣는 중..."
-                               : step == DICTATE_PREPARING ? "마이크 준비 중..."
-                                                           : LV_SYMBOL_AUDIO " 말하세요\n다시 누르면 입력");
+        // 받아쓰는 동안에도 어느 세션에 넣는지 보이게 세션 이름을 남긴다
+        char text[96];
+        snprintf(text, sizeof(text), "%s\n%s", !askpanel_dictating()          ? "넣는 중..."
+                                                : step == DICTATE_PREPARING ? "마이크 준비 중..."
+                                                                            : LV_SYMBOL_AUDIO " 말하면 다시 누르기",
+                 s.title);
+        set_btn_text(p.lbl[k], text);
       } else {
         set_btn_text(p.lbl[k], s.title);
       }
@@ -755,7 +760,7 @@ static void default_pop(PopTable *t) {
   // 입력칸에 쓴 글을 지운다 (Ctrl+U)
   add(1, "erase", "지우기", false);
   add(1, "skills", "스킬", false);
-  add(2, "dictate", "녹음", false);
+  add(2, "dictate", "웹 녹음", false);  // 목적지: PC 에서 직전에 쓰던 브라우저 입력칸
   add(2, "tab", "Tab", false);
   add(2, "tab_enter", "Tab+E", false);
   add(2, "enter", "Enter", false);
@@ -1516,7 +1521,7 @@ static void sync_pc_selection(bool reveal) {
     snprintf(shown_id, sizeof(shown_id), "%s", pc_shown_id);
     int selected = 0;
     while (selected < count && strcmp(sessions[selected].id, shown_id) != 0) selected++;
-    if (mirror_active() && selected < count && !qr_id[0]) {
+    if (mirror_active() && settings_mirror_follow_pc() && selected < count && !qr_id[0]) {
       close_pop();
       snprintf(active_id, sizeof(active_id), "%s", shown_id);
       set_pop(true);
@@ -1709,7 +1714,7 @@ void orcapanel_set(JsonObjectConst orca) {
     lay_out_pages();
   }
   // PC에서 실제 선택이 바뀌었을 때만 ORCA 조작 화면으로 간다. 같은 상태 재전송은 닫은 팝업을 다시 열지 않는다.
-  if (mirror_active() && orca_ok && pc_changed && pc_shown_id[0]) {
+  if (mirror_active() && settings_mirror_follow_pc() && orca_ok && pc_changed && pc_shown_id[0]) {
     bool valid = false;
     for (int i = 0; i < count; i++) valid |= strcmp(sessions[i].id, pc_shown_id) == 0;
     if (valid) ui_show("orca");
