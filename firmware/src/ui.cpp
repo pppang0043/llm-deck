@@ -868,19 +868,21 @@ static void usage_mode_clicked(lv_event_t *e) {
   lv_obj_set_tile_id(tv, lv_obj_get_x(page) / w ? 0 : 1, lv_obj_get_y(page) / h, LV_ANIM_OFF);
 }
 
-// 페이지 오른쪽 아래에 떠 있는 작은 전환 버튼 (나눠 쓰기 버튼과 같은 모양)
-static void add_usage_mode_btn(lv_obj_t *page, const char *text) {
+// 페이지 아래 구석에 떠 있는 작은 전환 버튼 (나눠 쓰기 버튼과 같은 모양)
+static void add_usage_mode_btn(lv_obj_t *page, const char *text, lv_align_t align) {
   lv_obj_t *btn = lv_btn_create(page);
   lv_obj_add_flag(btn, LV_OBJ_FLAG_FLOATING);
-  lv_obj_set_size(btn, LV_SIZE_CONTENT, 28);
-  lv_obj_set_style_pad_hor(btn, 10, 0);
-  lv_obj_set_style_pad_ver(btn, 0, 0);
+  lv_obj_set_size(btn, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_hor(btn, 6, 0);
+  lv_obj_set_style_pad_ver(btn, 5, 0);
   lv_obj_set_style_radius(btn, 6, 0);
   lv_obj_set_style_shadow_width(btn, 0, 0);
   lv_obj_set_style_bg_color(btn, COLOR_MIC_OFF, 0);
   lv_obj_set_ext_click_area(btn, 8);
-  lv_obj_center(add_label(btn, text, &font_ko_14, lv_color_white()));
-  lv_obj_align(btn, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  lv_obj_t *lbl = add_label(btn, text, &font_ko_14, lv_color_white());
+  lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_center(lbl);
+  lv_obj_align(btn, align, 0, 0);
   lv_obj_add_event_cb(btn, usage_mode_clicked, LV_EVENT_CLICKED, page);
 }
 
@@ -1402,8 +1404,10 @@ static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool mai
       page = add_page(tv, index - 1, 1);
       if (value) {
         ((lv_tileview_tile_t *)page)->dir = LV_DIR_NONE;
-        add_usage_mode_btn(prev, "토큰 환산");
-        add_usage_mode_btn(page, "구독 한도 %");
+        // 구독 한도 표에서는 오른쪽 아래가 칸의 초기화 시각이라, 비어 있는 구간 이름 열("주간" 아래)에 두 줄로 둔다
+        if (limits >= 2) add_usage_mode_btn(prev, "토큰\n환산", LV_ALIGN_BOTTOM_LEFT);
+        else add_usage_mode_btn(prev, "토큰 환산", LV_ALIGN_BOTTOM_RIGHT);
+        add_usage_mode_btn(page, "구독 한도 %", LV_ALIGN_BOTTOM_RIGHT);
       }
     } else {
       page = prev = add_page(tv, index);
