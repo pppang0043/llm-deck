@@ -636,3 +636,16 @@ def test_mic_picked_during_probe_is_probed_again(fake, monkeypatch):
     monkeypatch.setattr(a, "_probe", picked_while_listening)
     probe(a)
     assert a._check_due is not None
+
+
+def test_s31_usb_mic_is_never_used(fake, fallback_file, monkeypatch):
+    sd, a = fake
+    sd.devices.append({"name": "pppang31", "max_input_channels": 1, "hostapi": 0})
+    sd.loud = {"pppang31"}
+    fallback_file.write_text("pppang31", encoding="utf-8")
+    again = make(monkeypatch, sd, default="pppang31")
+    again._picked = "pppang31"
+    # 기본 마이크·고른 마이크·대신 쓰던 마이크여도 S31 마이크는 빼고, 남은 대신 쓰기 기록은 지운다
+    order = again._mic_order()
+    assert "pppang31" not in order and order
+    assert not fallback_file.exists() or fallback_file.read_text(encoding="utf-8") == ""

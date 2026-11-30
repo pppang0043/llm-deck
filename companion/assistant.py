@@ -170,6 +170,8 @@ _PRIVACY_REASON = "Windows 가 마이크를 막았습니다\n설정 > 개인 정
 # 소리가 늘 0 인 가상 장치. 마이크를 돌아가며 잡을 때 건너뛴다
 _VIRTUAL = ("s3 마이크", "s31 마이크", "blackhole", "cable output", "zoomaudio", "teams audio", "soundflower")
 # Windows 의 "기본 마이크" 별칭 장치 (MME 사운드 매퍼, DirectSound 주 캡처 드라이버). 진짜 기본 마이크를 알면 건너뛴다
+# S31(pppang31) 기기의 USB 마이크. 그 기기 도우미의 것이라 S3 는 고르지도, 대신 쓰지도 않는다 (오너 결정 2026-12-01)
+_OTHER_DECK = ("pppang31",)
 _ALIASES = ("sound mapper", "사운드 매퍼", "primary sound capture", "주 사운드 캡처")
 # Mac 은 블루투스 이어폰 마이크를 쓰지 않는다. 쓰는 순간 음악용(AAC) 연결이 통화용(HFP)으로 바뀌어 듣는 소리가 나빠지고,
 # 바뀌는 1~3초 동안은 0 만 와서 녹음이 실패했다. 기본 마이크가 에어팟이면 이 PC 의 다른 마이크(MacBook 마이크)로 녹음한다.
@@ -1161,7 +1163,7 @@ class Assistant:
             order.append(name)
         if sys.platform == "darwin":
             self._mac_kinds()  # 방금 붙은 마이크의 연결 방식을 다시 본다
-        order = [n for n in order if not self._bt(n)]
+        order = [n for n in order if not self._bt(n) and not any(d in n.lower() for d in _OTHER_DECK)]
         self._names = [n for n in order if not any(a in n.lower() for a in _ALIASES)] or order
         order = [n for n in order if not self._phone(n) or self._phone_ok(n)]
         if self._fallback and names and self._fallback not in order:
