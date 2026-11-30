@@ -443,3 +443,18 @@ def test_watch_tab_wakes_send_loop_only_on_change(monkeypatch):
     with pytest.raises(StopIteration):
         inst._watch_tab()
     assert woke == [False, False, True]
+
+
+def test_read_keeps_sessions_orphaned_by_orca_restart(o, monkeypatch):
+    """ORCA 를 다시 켠 뒤 살아 있는 터미널이 모두 orphaned 로 와서 목록이 비었다 (2026-12-01). 원래 탭으로 넣는다."""
+    terms = [
+        {"handle": "term_live1", "tabId": "pty:x", "leafId": "pty:x", "orphaned": True,
+         "recordedPaneKey": "t:l", "connected": True, "title": "세션"},
+        {"handle": "term_gone1", "tabId": "pty:y", "leafId": "pty:y", "orphaned": True, "connected": True, "title": "옛것"},
+    ]
+    ps = {"worktrees": [{"agents": [{"paneKey": "t:l", "mainAgent": {"state": "working"}}]}]}
+    monkeypatch.setattr(o, "_run", lambda *args: ps if args[0] == "worktree" else {"terminals": terms})
+    rows = o._read()["list"]
+    assert [r["id"] for r in rows] == ["live1"]
+    assert rows[0]["s"] == "working"
+    assert o.tabs["term_live1"] == "t"
