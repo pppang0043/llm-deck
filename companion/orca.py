@@ -589,11 +589,14 @@ class Orca:
         active = active_tab()
         idle_before = (time.time() - IDLE_HIDE_S) * 1000  # ORCA 의 시각은 epoch ms
         for term in terms.get("terminals", []):
-            if term.get("orphaned") or not term.get("connected"):
+            # ORCA 를 다시 켜면 살아 있는 터미널이 모두 orphaned 로 오고 tabId 는 "pty:..." 가 된다. 원래 탭:칸은 recordedPaneKey 에 있다
+            pane = term.get("recordedPaneKey") if term.get("orphaned") else f"{term.get('tabId')}:{term.get('leafId')}"
+            if not pane or not term.get("connected"):
                 continue
+            tab = pane.split(":")[0]
             handle = term["handle"]
             short = handle.removeprefix("term_")[:8]
-            agent = agents.get(f"{term.get('tabId')}:{term.get('leafId')}")
+            agent = agents.get(pane)
             if agent and (agent.get("parentPaneKey") or (agent.get("prompt") or "").startswith(WORKER_PROMPT)):
                 continue  # /orchestration 이 띄운 워커는 그 세션 안의 일이라 목록에 넣지 않는다
             if handle in self.hidden:
@@ -610,11 +613,11 @@ class Orca:
             # 오래 조용한 세션은 뺀다. 터미널 출력 시각이 없으면 작업 폴더의 활동 시각, 둘 다 없으면 남긴다
             last = term.get("lastOutputAt") or wt_active.get(term.get("worktreeId"))
             if (isinstance(last, (int, float)) and last < idle_before and state not in ("permission", "working")
-                    and not (active and term.get("tabId") == active)):
+                    and not (active and tab == active)):
                 continue
             path = term.get("worktreePath") or ""
             # 사용자가 탭에 붙인 이름이 있으면 그것, 없으면 Claude 가 붙인 자동 제목
-            title = custom.get(term.get("tabId")) or _short_title(term.get("title"))
+            title = custom.get(tab) or _short_title(term.get("title"))
             rows.append({"id": short, "t": title[:30], "p": Path(path).name[:20],
                          "s": state})
             # 질문도 state 는 waiting 으로 오고, 입력 기다림과 같이 다루되 기기가 소리를 낼 수 있게 따로 알린다
@@ -626,8 +629,8 @@ class Orca:
             if summary:
                 rows[-1]["m"] = summary
             handles[short] = handle
-            tabs[handle] = term.get("tabId")
-            order_keys.append((term.get("worktreeId") or path, term.get("tabId"), short))
+            tabs[handle] = tab
+            order_keys.append((term.get("worktreeId") or path, tab, short))
         # ORCA 화면에 떠 있는 순서대로: 사이드바의 프로젝트 순서, 그 안에서 탭 순서.
         # (상태로 정렬하면 상태가 바뀔 때마다 버튼 자리가 바뀌어 헷갈린다) 모르는 것은 terminal list 순서대로 뒤에
         repo_order, tab_order = _screen_order()
