@@ -134,11 +134,14 @@ function post(path, body) {
   return fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
 }
 // 밀기: 화면 가운데를 지나 한쪽에서 다른 쪽으로 끄는 점들 (기기가 10ms 마다 하나씩 쓴다)
-function swipe(dx, dy) {
+// at: 휠은 커서 아래에서 민다 (app.swift 의 swipe 와 같다). 시작점은 위아래 20% 안쪽 (맨 위에서 밀면 빠른 설정)
+function swipe(dx, dy, at) {
   if (!w) return;
-  const x0 = w / 2 - dx * w * 0.35, y0 = h / 2 - dy * h * 0.3, points = [];
+  let x0 = w / 2 - dx * w * 0.35, y0 = h / 2 - dy * h * 0.3;
+  if (at) { x0 = at.x; y0 = Math.min(Math.max(at.y, h * 0.2), h * 0.8); }
+  const clamp = (v, n) => Math.round(Math.min(Math.max(v, 0), n - 1)), points = [];
   for (let i = 0; i <= 8; i++) {
-    points.push({x: Math.round(x0 + dx * w * 0.7 * i / 8), y: Math.round(y0 + dy * h * 0.6 * i / 8), down: true});
+    points.push({x: clamp(x0 + dx * w * 0.7 * i / 8, w), y: clamp(y0 + dy * h * 0.6 * i / 8, h), down: true});
   }
   points.push({...points[points.length - 1], down: false});
   post("touch", {points});
@@ -148,7 +151,7 @@ img.addEventListener("wheel", e => {
   e.preventDefault();
   wheel += e.deltaY;
   if (Math.abs(wheel) < 40 || e.timeStamp - lastSwipe < 350) return;
-  swipe(0, wheel > 0 ? -1 : 1);  // 아래로 굴리면 다음 쪽 (손가락을 위로 미는 것)
+  swipe(0, wheel > 0 ? -1 : 1, point(e));  // 아래로 굴리면 다음 쪽 (손가락을 위로 미는 것)
   wheel = 0; lastSwipe = e.timeStamp;
 }, {passive: false});
 document.addEventListener("keydown", e => {

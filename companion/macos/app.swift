@@ -171,7 +171,7 @@ final class ScreenView: NSView {
     // 브라우저의 wheel 처럼 아래로 굴리면 +. 마우스 휠은 한 칸이 1 이라 40 을 곱한다
     wheel -= e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 40
     if abs(wheel) < 40 || e.timestamp - lastSwipe < 0.35 { return }
-    app?.swipe(0, wheel > 0 ? -1 : 1)  // 아래로 굴리면 다음 쪽 (손가락을 위로 미는 것)
+    app?.swipe(0, wheel > 0 ? -1 : 1, at: point(e))  // 아래로 굴리면 다음 쪽 (손가락을 위로 미는 것)
     wheel = 0
     lastSwipe = e.timestamp
   }
@@ -457,12 +457,16 @@ final class Mirror: NSObject, NSMenuItemValidation {
   }
 
   // 밀기: 화면 가운데를 지나 한쪽에서 다른 쪽으로 끄는 점들 (기기가 10ms 마다 하나씩 쓴다)
-  func swipe(_ dx: Double, _ dy: Double) {
+  // at: 휠은 커서 아래에서 민다 (가운데 고정이면 위로 굴릴 때 봇 대화 머리줄을 밀어 말풍선이 움직이지 않았다).
+  // 시작점은 위아래 20% 안쪽으로 둔다 (맨 위에서 아래로 밀면 빠른 설정이 열린다)
+  func swipe(_ dx: Double, _ dy: Double, at: (Int, Int)? = nil) {
     if !got { return }
     let fw = Double(w), fh = Double(h)
-    let x0 = fw / 2 - dx * fw * 0.35, y0 = fh / 2 - dy * fh * 0.3
+    var x0 = fw / 2 - dx * fw * 0.35, y0 = fh / 2 - dy * fh * 0.3
+    if let at { x0 = Double(at.0); y0 = min(max(Double(at.1), fh * 0.2), fh * 0.8) }
     var points: [[String: Any]] = (0...8).map { i in
-      ["x": Int((x0 + dx * fw * 0.7 * Double(i) / 8).rounded()), "y": Int((y0 + dy * fh * 0.6 * Double(i) / 8).rounded()), "down": true]
+      ["x": Int(min(max(x0 + dx * fw * 0.7 * Double(i) / 8, 0), fw - 1).rounded()),
+       "y": Int(min(max(y0 + dy * fh * 0.6 * Double(i) / 8, 0), fh - 1).rounded()), "down": true]
     }
     var last = points[8]
     last["down"] = false
