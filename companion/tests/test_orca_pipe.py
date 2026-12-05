@@ -15,6 +15,7 @@ import orca
 @pytest.mark.parametrize("args,method,params", [
     (("worktree", "ps"), "worktree.ps", {}),
     (("terminal", "list"), "terminal.list", {"includeVisualLayouts": False}),
+    (("agent", "list"), "agent.list", {}),
     (("terminal", "switch", "--terminal", "term_x"), "terminal.focus",
      {"terminal": "term_x", "navigation": "host"}),
     (("terminal", "send", "--terminal", "term_x", "--text", "한글\n&%"), "terminal.send",
@@ -193,3 +194,69 @@ def test_active_session_and_clear(monkeypatch):
     assert inst._read()["a"] == "abc"
     monkeypatch.setattr(orca, "active_tab", lambda: None)
     assert inst._read()["a"] == ""
+
+
+def _fake_orca(folder, name, answer):
+    """ORCA 의 unix 소켓. answer 가 None 이면 받기만 하고 답하지 않는다 (멈춘 ORCA)."""
+    path = os.path.join(folder, name)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen()
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            req = json.loads(conn.makefile("rb").readline())
+            if answer is None:
+                continue  # 연결을 열어 둔 채 답하지 않는다
+            result = answer.get(req["method"])
+            conn.sendall((json.dumps({"id": req["id"], "ok": result is not None, "result": result}) + "\n").encode())
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return path, server
+
+
+def test_recovers_after_orca_stalls_and_restarts(tmp_path, monkeypatch):
+    """ORCA 가 멈추면(소켓도 CLI 도 답 없음) 목록을 비우지 않고 못 읽었다고 보낸다. ORCA 를 다시 켜 소켓 자리·토큰이
+    바뀌면 다음 읽기에서 새 자리로 붙어 채팅 세션을 다시 읽는다 (2026-12-06)."""
+    monkeypatch.setattr(orca.sys, "platform", "darwin")
+    monkeypatch.setattr(orca, "_screen_order", lambda: ({}, {}))
+    monkeypatch.setattr(orca, "_custom_titles", lambda: {})
+    monkeypatch.setattr(orca, "_tab_labels", lambda: {})
+    monkeypatch.setattr(orca, "_workspace_sessions", lambda: [])
+    monkeypatch.setenv("ORCA_USER_DATA_PATH", str(tmp_path))
+    cli = tmp_path / "orca"
+    cli.write_text("#!/bin/sh\nsleep 5\n")  # 멈춘 CLI
+    cli.chmod(0o755)
+    monkeypatch.setattr(orca, "find_orca", lambda: str(cli))
+    folder = tempfile.mkdtemp(dir="/tmp")
+    servers = []
+    try:
+        def start(name, answer, token):
+            path, server = _fake_orca(folder, name, answer)
+            servers.append(server)
+            (tmp_path / "orca-runtime.json").write_text(json.dumps(
+                {"authToken": token, "transports": [{"kind": "unix", "endpoint": path}]}))
+
+        inst = orca.Orca({"enabled": False})
+        run = inst._run
+        inst._run = lambda *a: run(*a, timeout=0.3)
+        start("hung.sock", None, "t1")
+        assert inst._read() == {"ok": False, "list": []}
+        assert inst.cli is None  # 멈춘 CLI 는 버리고 다음에 다시 찾는다
+
+        servers[0].close()
+        start("new.sock", {"worktree.ps": {"worktrees": [{"worktreeId": "w", "path": "/p", "agents": []}]}, "terminal.list": {"terminals": []},
+                           "agent.list": {"agents": [{"orcaSessionId": "abc", "kind": "chat", "worktreeId": "w",
+                                                      "state": "done", "paneKey": "structured-agent-session-abc:l",
+                                                      "title": "새 채팅"}]}}, "t2")
+        state = inst._read()
+        assert state["ok"] and [r["t"] for r in state["list"]] == ["새 채팅"]
+    finally:
+        for server in servers:
+            server.close()
+        shutil.rmtree(folder, ignore_errors=True)

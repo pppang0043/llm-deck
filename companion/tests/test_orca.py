@@ -187,7 +187,7 @@ def test_session_order_follows_orca_screen(o, monkeypatch):
     state = o._read()
     assert [r["id"] for r in state["list"]] == ["cccc1", "bbbb2", "bbbb1", "aaaa1", "zzzz1"]
     assert state["list"][1]["s"] == "permission"
-    assert state["list"][1]["t"] == "세션bbbb2"  # 앞의 ✳ 표시를 뗀다
+    assert state["list"][1]["t"] == "[터미널] 세션bbbb2"  # 앞의 ✳ 표시를 뗀다
     assert o.handles["bbbb2"] == "term_bbbb2"
 
     # 화면 상태를 못 읽으면 orca terminal list 순서 그대로
@@ -458,3 +458,101 @@ def test_read_keeps_sessions_orphaned_by_orca_restart(o, monkeypatch):
     assert [r["id"] for r in rows] == ["live1"]
     assert rows[0]["s"] == "working"
     assert o.tabs["term_live1"] == "t"
+
+
+def _chat_orca(o, monkeypatch, chats, ps_agents=(), terms=()):
+    """채팅 세션만 있는 ORCA (2026-12-06: 세션이 모두 채팅이라 terminal list 가 비었다)."""
+    host = {"kind": "host"}  # 봇·/orchestration 이 만든 작업 공간
+    ps = {"worktrees": [{"worktreeId": "w1", "path": "/p/app", "creatorProvenance": None, "agents": list(ps_agents)},
+                        {"worktreeId": "wb", "path": "/b/iot", "creatorProvenance": host, "botHome": True, "bot": "IOT",
+                         "agents": []},
+                        {"worktreeId": "wc", "path": "/w/conch", "creatorProvenance": host, "agents": []}]}
+    monkeypatch.setattr(orca, "_tab_labels", lambda: {"structured-agent-session-a": "내 채팅",
+                                                     "structured-agent-session-b": "Home"})
+
+    def run(*args, **k):
+        if args[:2] == ("worktree", "ps"):
+            return ps
+        if args[:2] == ("terminal", "list"):
+            return {"terminals": list(terms)}
+        if args[:2] == ("agent", "list"):
+            return {"agents": chats}
+        o.sent_cmds.append(args)
+        return {}
+    monkeypatch.setattr(o, "_run", run)
+
+
+def _chat(sid, wt="w1", **kw):
+    return {"orcaSessionId": sid, "kind": "chat", "worktreeId": wt, "state": "done",
+            "paneKey": f"structured-agent-session-{sid}:leaf", "title": "첫 질문", **kw}
+
+
+def test_read_lists_chat_sessions(o, monkeypatch):
+    worker = {"paneKey": "structured-agent-session-w:leaf", "parentPaneKey": "p:l", "prompt": orca.WORKER_PROMPT}
+    done_worker = {"paneKey": "structured-agent-session-d:leaf", "prompt": orca.WORKER_PROMPT + " ..."}
+    asking = {"paneKey": "structured-agent-session-a:leaf", "mainAgent": {"state": "waiting"},
+              "programStatus": {"state": "blocked", "kind": "question"}, "lastAssistantMessage": "고를까요?"}
+    terminal = {"orcaSessionId": "t", "kind": "terminal", "paneKey": "x:y"}
+    chats = [_chat("a"), _chat("w"), _chat("d"), _chat("b", wt="wb"), _chat("c", wt="wc"), _chat("x", wt="gone"), terminal]
+    _chat_orca(o, monkeypatch, chats, [worker, done_worker, asking])
+    state = o._read()
+    assert state["ok"]
+    assert state["list"] == [{"id": "ca", "t": "내 채팅", "p": "app", "s": "waiting", "q": True, "m": "고를까요?"},
+                             {"id": "cb", "t": "IOT · Home", "p": "iot", "s": "done"}]
+    assert o.handles == {"ca": "chat:a", "cb": "chat:b"}
+    assert o.tabs["chat:a"] == "structured-agent-session-a" and o.places["chat:a"] == "w1"
+
+
+def test_read_keeps_terminals_next_to_chats(o, monkeypatch):
+    term = {"handle": "term_abc", "tabId": "t", "leafId": "l", "connected": True, "title": "터미널 세션"}
+    _chat_orca(o, monkeypatch, [_chat("a")], terms=[term])
+    assert [(r["id"], r["t"]) for r in o._read()["list"]] == [("abc", "[터미널] 터미널 세션"), ("ca", "내 채팅")]
+
+
+def test_read_fails_whole_when_agent_list_fails(o, monkeypatch):
+    """agent list 만 실패해도 빈 목록("열린 세션이 없습니다") 대신 못 읽었다고 보낸다."""
+    _chat_orca(o, monkeypatch, [_chat("a")])
+    run = o._run
+    monkeypatch.setattr(o, "_run", lambda *a, **k: None if a[:2] == ("agent", "list") else run(*a, **k))
+    assert o._read() == {"ok": False, "list": []}
+
+
+def test_chat_dictation_goes_by_agent_send(o, monkeypatch):
+    _chat_orca(o, monkeypatch, [_chat("a")])
+    o._read()
+    monkeypatch.setattr(o, "showing", lambda h: pytest.fail("채팅은 보이는 탭을 보지 않는다"))
+    assert o.send_text("chat:a", "안녕") is None
+    assert o.sent_cmds == [("agent", "send", "a", "안녕")]
+
+
+def test_chat_keys_only_send_text_with_enter(o, monkeypatch):
+    _chat_orca(o, monkeypatch, [_chat("a")])
+    o._read()
+    for key in ("tab", "erase", "esc", "skill:proto-design"):
+        o.send_key("ca", key)
+        assert "보낼 수 없습니다" in o.pending_toast
+    o.reply("ca", "allow")
+    assert o.sent_cmds == []
+    o.send_key("ca", "resume")
+    o.reply("ca", "continue")
+    assert o.sent_cmds == [("agent", "send", "a", "/resume"), ("agent", "send", "a", "계속")]
+
+
+def test_activate_chat_reveals_its_tab(o, monkeypatch):
+    _chat_orca(o, monkeypatch, [_chat("a")])
+    o._read()
+    calls = []
+    monkeypatch.setattr(orca, "_pipe_call", lambda *a: calls.append(a) or ("answered", {"reveal": {}}))
+    monkeypatch.setattr(orca.subprocess, "run", lambda *a, **k: None)
+    assert o.activate("ca") == "chat:a"
+    assert calls == [("terminal.reveal", {"worktreeId": "w1", "tabId": "structured-agent-session-a"}, 10)]
+
+
+def test_active_tab_reads_chat_tab_group(monkeypatch):
+    """채팅 탭을 보고 있으면 activeTabId 는 비고 탭 묶음에 있다 (2026-12-06 실제 저장 값)."""
+    session = {"activeTabId": None, "activeWorktreeId": "w1", "activeGroupIdByWorktree": {"w1": "g1"},
+               "tabGroups": {"w1": [{"id": "g0", "activeTabId": "x"}, {"id": "g1", "activeTabId": "chat-tab"}]}}
+    monkeypatch.setattr(orca, "_workspace_sessions", lambda: [session])
+    assert orca.active_tab() == "chat-tab"
+    session["activeTabId"] = "term-tab"
+    assert orca.active_tab() == "term-tab"

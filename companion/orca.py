@@ -12,6 +12,10 @@
   - 세션 팝업 버튼을 꾹 누른 수정·위치 조정: {"orca": "edit", "key": id}, 보드에 저장된 내용 {"orca": "saved_*"}. popbuttons.py 참고.
   - 받아쓰기에서 "슬래시 커밋" 처럼 말하면 "/commit" 으로 바꾼다 (Claude Code 의 / 명령·스킬). slash_words 참고.
   - 터미널 출력이 IDLE_HIDE_S 동안 없던 세션은 보내지 않는다 (지금 보이는 세션, 권한 요청·작업 중인 세션은 남긴다. S31 과 같다).
+  - 채팅 세션(orca agent list 의 kind "chat")도 같은 목록에 넣는다 (터미널 제목 앞에 "[터미널] " 을 붙여 구분한다). 누르면 그 탭을 띄우고(terminal.reveal),
+    받아 적은 글과 Enter 로 끝나는 팝업 글은 orca agent send 로 바로 보낸다 (채팅엔 입력칸에 넣어 두는 길이 없다).
+    오너가 연 작업 공간과 봇 홈의 채팅("IOT · Home" 처럼 봇 이름을 앞에)을 넣는다. 봇·/orchestration 이 워커에게 만든 작업 공간과
+    워커 채팅은 뺀다. 봇 결정 답하기는 S31 과 PC 창이 맡는다.
 ORCA 가 꺼져 있거나 orca 명령을 못 찾으면 {"ok": false} 를 보낸다.
 """
 
@@ -41,6 +45,8 @@ MAX_SESSIONS = 24  # 기기 orcapanel.cpp 의 MAX_ROWS
 IDLE_HIDE_S = 24 * 3600  # 터미널 출력이 이만큼 없던 세션은 목록에서 뺀다
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 BUNDLE_ID = "com.stablyai.orca"  # Mac 의 ORCA 앱
+CHAT_PREFIX = "chat:"  # 채팅 세션의 handle 앞 (터미널은 "term_")
+TERMINAL_MARK = "[터미널] "  # 기기 목록에서 터미널을 채팅과 구분한다 (세션은 대부분 채팅이라 드문 쪽에 단다)
 HIDDEN_FILE = Path.home() / ".llm-deck" / "orca_hidden.json"  # 기기에서 숨긴 터미널 handle 들
 # /orchestration 이 워커에게 주는 첫 글. 일을 끝낸 워커는 ORCA 가 parentPaneKey 를 지워서 이것으로도 알아본다
 WORKER_PROMPT = "You are working inside Orca, a multi-agent IDE."
@@ -147,7 +153,7 @@ def find_orca() -> str | None:
 
 # Windows: orca.exe 실행을 막거나 늦추는 보안 프로그램을 피하려고 CLI 와 같은 pipe 요청을 쓴다.
 CLI_CLIENT = {"id": "orca-cli", "type": "desktop"}
-READ_METHODS = ("worktree.ps", "terminal.list")
+READ_METHODS = ("worktree.ps", "terminal.list", "agent.list")
 DONE_STATES = ("waiting", "awaiting-input", "done")  # 펌웨어 orcapanel.cpp 의 is_waiting
 SUMMARY_CHARS = 40
 
@@ -157,6 +163,8 @@ def _rpc_request(args: tuple) -> tuple[str, dict] | None:
         return "worktree.ps", {}
     if args == ("terminal", "list"):
         return "terminal.list", {"includeVisualLayouts": False}
+    if args == ("agent", "list"):
+        return "agent.list", {}
     if len(args) == 4 and args[:3] == ("terminal", "switch", "--terminal"):
         return "terminal.focus", {"terminal": args[3], "navigation": "host"}
     if len(args) >= 5 and args[:3] == ("terminal", "send", "--terminal"):
@@ -416,7 +424,62 @@ def active_tab() -> str | None:
     탭을 바꾸면 ORCA 가 1~1.5초 뒤에 저장하므로 그만큼 늦다 (orca terminal show 는 화면을 따라가지 않는다)."""
     sessions = _workspace_sessions()
     tab = sessions[0].get("activeTabId") if sessions else None
+    if not isinstance(tab, str) and sessions:
+        # 채팅 탭을 보고 있으면 activeTabId 가 비고, 보이는 탭은 작업 폴더의 탭 묶음(tabGroups)에만 있다 (2026-12-06)
+        s = sessions[0]
+        wt = s.get("activeWorktreeId")
+        group = (s.get("activeGroupIdByWorktree") or {}).get(wt)
+        tab = next((g.get("activeTabId") for g in (s.get("tabGroups") or {}).get(wt) or []
+                    if isinstance(g, dict) and g.get("id") == group), None)
     return tab if isinstance(tab, str) else None
+
+
+def _tab_labels() -> dict[str, str]:
+    """탭 id -> ORCA 탭에 보이는 이름 (사용자가 바꾼 이름이 먼저). 채팅 탭은 tabsByWorktree 에 없고 unifiedTabs 에만 있다."""
+    labels: dict[str, str] = {}
+    for session in reversed(_workspace_sessions()):  # 최근 프로필이 이긴다
+        for tabs in (session.get("unifiedTabs") or {}).values():
+            for tab in tabs or []:
+                name = (tab.get("customLabel") or tab.get("label") or "").strip() if isinstance(tab, dict) else ""
+                if name and tab.get("id"):
+                    labels[tab["id"]] = name
+    return labels
+
+
+def chat_sessions(listing: dict, ps: dict) -> list[dict]:
+    """ORCA 채팅 세션 (orca agent list 의 kind "chat"). 요즘 ORCA 세션은 대부분 채팅이라 terminal list 에 없다 (2026-12-06).
+    오너가 연 작업 공간과 봇 홈의 채팅만 넣고, 워커 작업 공간과 워커 채팅은 뺀다 (아래 기준). S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
+    돌려주는 것: [{"handle": "chat:<세션 id>", "tab", "worktreeId", "path", "title", "agent": worktree ps 의 항목 또는 None,
+    "state": agent list 의 상태, "updatedAt", "bot": 봇 홈 채팅이면 봇 이름}]"""
+    agents, paths, bots = {}, {}, {}
+    for wt in ps.get("worktrees", []):
+        # 봇·/orchestration 이 워커에게 만들어 준 작업 공간(new-child worktree)은 creatorProvenance 가 {"kind": "host"} 이고
+        # 오너가 ORCA 에 넣은 프로젝트는 비어 있다 (2026-12-06 worktree ps 로 확인). 봇 홈 폴더도 host 지만
+        # 오너가 봇 Home 과 그 봇의 채팅으로 일하므로 남긴다
+        if wt.get("creatorProvenance") and not wt.get("botHome"):
+            continue
+        paths[wt.get("worktreeId")] = wt.get("path") or ""
+        if wt.get("botHome") and wt.get("bot"):
+            bots[wt.get("worktreeId")] = wt["bot"]
+        for agent in wt.get("agents", []):
+            agents[agent.get("paneKey")] = agent
+    found = []
+    for chat in listing.get("agents", []):
+        pane, sid = chat.get("paneKey") or "", chat.get("orcaSessionId")
+        if chat.get("kind") != "chat" or not sid or ":" not in pane:
+            continue
+        if chat.get("worktreeId") not in paths:
+            continue
+        agent = agents.get(pane)
+        # 오너 프로젝트에 띄운 워커(structworker, --worktree current)도 뺀다 (터미널과 같은 기준)
+        if agent and (agent.get("parentPaneKey") or (agent.get("prompt") or "").startswith(WORKER_PROMPT)):
+            continue
+        path = paths[chat.get("worktreeId")]
+        found.append({"handle": CHAT_PREFIX + sid, "tab": pane.split(":")[0], "worktreeId": chat.get("worktreeId") or "",
+                      "path": path, "title": chat.get("title") or "", "agent": agent,
+                      "bot": bots.get(chat.get("worktreeId")),
+                      "state": chat.get("state"), "updatedAt": chat.get("updatedAt")})
+    return found
 
 
 def _custom_titles() -> dict[str, str]:
@@ -501,6 +564,33 @@ def _front_windows() -> bool:
     return bool(user32.SetForegroundWindow(hwnd))
 
 
+def _agent_state(agent: dict | None, fallback: str) -> str:
+    """worktree ps 의 세션 상태. 그 세션이 없으면 fallback."""
+    if not agent:
+        return fallback
+    # state 는 안에서 돌린 하위 작업까지 섞인 값이라, 세션 자체의 상태(mainAgent)를 먼저 본다
+    state = (agent.get("mainAgent") or {}).get("state") or agent.get("state") or "idle"
+    # 권한 질문도 state 는 waiting 으로 온다. 실제로 묻는 중인지는 programStatus 에 있다
+    program = agent.get("programStatus") or {}
+    if state in DONE_STATES and program.get("state") == "blocked" and program.get("kind") == "permission":
+        state = "permission"
+    return state
+
+
+def _row(short: str, title: str, path: str, state: str, agent: dict | None) -> dict:
+    """기기로 보낼 세션 줄"""
+    row = {"id": short, "t": title[:30], "p": Path(path).name[:20], "s": state}
+    # 질문도 state 는 waiting 으로 오고, 입력 기다림과 같이 다루되 기기가 소리를 낼 수 있게 따로 알린다
+    program = (agent or {}).get("programStatus") or {}
+    if state in DONE_STATES and program.get("state") == "blocked" and program.get("kind") == "question":
+        row["q"] = True  # 기기의 item["q"] | false 는 bool 만 받는다
+    # 작업 중에는 답변이 계속 바뀌어 목록을 자꾸 다시 보내게 되므로 끝난 뒤에만 넣는다
+    summary = _summary(agent.get("lastAssistantMessage")) if agent and state in DONE_STATES else ""
+    if summary:
+        row["m"] = summary
+    return row
+
+
 class Orca:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
@@ -510,6 +600,7 @@ class Orca:
         self.cli: str | None = None
         self.handles: dict[str, str] = {}  # 기기에 보낸 짧은 id -> orca 터미널 handle
         self.tabs: dict[str, str] = {}  # 터미널 handle -> ORCA 탭 id (화면에 보이는지 볼 때)
+        self.places: dict[str, str] = {}  # 채팅 handle -> 작업 폴더 id (그 탭을 띄울 때)
         self.workdirs: list[str] = []
         self.state: dict | None = None
         self.sent: dict | None = None
@@ -576,14 +667,17 @@ class Orca:
     def _read(self) -> dict:
         ps = self._run("worktree", "ps")
         terms = self._run("terminal", "list")
-        if ps is None or terms is None:
+        listing = self._run("agent", "list")
+        # 하나라도 못 읽으면 목록을 비우지 않고 못 읽었다고 보낸다 (기기: "PC에서 ORCA를 찾지 못함")
+        if ps is None or terms is None or listing is None:
             return {"ok": False, "list": []}
         agents, wt_active = {}, {}
         for wt in ps.get("worktrees", []):
             wt_active[wt.get("worktreeId")] = wt.get("lastActivityAt")
             for agent in wt.get("agents", []):
                 agents[agent.get("paneKey")] = agent
-        rows, handles, tabs = [], {}, {}
+        chats = chat_sessions(listing, ps)
+        rows, handles, tabs, places = [], {}, {}, {}
         order_keys = []  # (작업 폴더 id, 탭 id, 짧은 id). terminal list 순서
         custom = _custom_titles()
         active = active_tab()
@@ -601,15 +695,7 @@ class Orca:
                 continue  # /orchestration 이 띄운 워커는 그 세션 안의 일이라 목록에 넣지 않는다
             if handle in self.hidden:
                 continue
-            if agent:
-                # state 는 안에서 돌린 하위 작업까지 섞인 값이라, 세션 자체의 상태(mainAgent)를 먼저 본다
-                state = (agent.get("mainAgent") or {}).get("state") or agent.get("state") or "idle"
-                # 권한 질문도 state 는 waiting 으로 온다. 실제로 묻는 중인지는 programStatus 에 있다
-                program = agent.get("programStatus") or {}
-                if state in DONE_STATES and program.get("state") == "blocked" and program.get("kind") == "permission":
-                    state = "permission"
-            else:
-                state = "working" if term.get("agentIdentity") else "shell"
+            state = _agent_state(agent, "working" if term.get("agentIdentity") else "shell")
             # 오래 조용한 세션은 뺀다. 터미널 출력 시각이 없으면 작업 폴더의 활동 시각, 둘 다 없으면 남긴다
             last = term.get("lastOutputAt") or wt_active.get(term.get("worktreeId"))
             if (isinstance(last, (int, float)) and last < idle_before and state not in ("permission", "working")
@@ -617,20 +703,30 @@ class Orca:
                 continue
             path = term.get("worktreePath") or ""
             # 사용자가 탭에 붙인 이름이 있으면 그것, 없으면 Claude 가 붙인 자동 제목
-            title = custom.get(tab) or _short_title(term.get("title"))
-            rows.append({"id": short, "t": title[:30], "p": Path(path).name[:20],
-                         "s": state})
-            # 질문도 state 는 waiting 으로 오고, 입력 기다림과 같이 다루되 기기가 소리를 낼 수 있게 따로 알린다
-            program = (agent or {}).get("programStatus") or {}
-            if state in DONE_STATES and program.get("state") == "blocked" and program.get("kind") == "question":
-                rows[-1]["q"] = True  # 기기의 item["q"] | false 는 bool 만 받는다
-            # 작업 중에는 답변이 계속 바뀌어 목록을 자꾸 다시 보내게 되므로 끝난 뒤에만 넣는다
-            summary = _summary(agent.get("lastAssistantMessage")) if agent and state in DONE_STATES else ""
-            if summary:
-                rows[-1]["m"] = summary
+            title = TERMINAL_MARK + (custom.get(tab) or _short_title(term.get("title")))
+            rows.append(_row(short, title, path, state, agent))
             handles[short] = handle
             tabs[handle] = tab
             order_keys.append((term.get("worktreeId") or path, tab, short))
+        labels = _tab_labels() if any(c["handle"] not in self.hidden for c in chats) else {}
+        for chat in chats:
+            handle, tab = chat["handle"], chat["tab"]
+            short = "c" + handle.removeprefix(CHAT_PREFIX)[:7]  # 터미널 id 처럼 8자 (기기는 id 를 이스케이프 없이 넣는다)
+            if handle in self.hidden:
+                continue
+            state = _agent_state(chat["agent"], chat["state"] or "idle")
+            last = chat["updatedAt"] or wt_active.get(chat["worktreeId"])
+            if (isinstance(last, (int, float)) and last < idle_before and state not in ("permission", "working")
+                    and not (active and tab == active)):
+                continue
+            title = labels.get(tab) or _short_title(chat["title"])
+            if chat["bot"]:
+                title = f"{chat['bot']} · {title}"  # 봇 채팅은 "IOT · Home" 처럼
+            rows.append(_row(short, title, chat["path"], state, chat["agent"]))
+            handles[short] = handle
+            tabs[handle] = tab
+            places[handle] = chat["worktreeId"]
+            order_keys.append((chat["worktreeId"] or chat["path"], tab, short))
         # ORCA 화면에 떠 있는 순서대로: 사이드바의 프로젝트 순서, 그 안에서 탭 순서.
         # (상태로 정렬하면 상태가 바뀔 때마다 버튼 자리가 바뀌어 헷갈린다) 모르는 것은 terminal list 순서대로 뒤에
         repo_order, tab_order = _screen_order()
@@ -641,13 +737,15 @@ class Orca:
                         tab_order.get(tab, len(tab_order)), i)
                 for i, (wt, tab, short) in enumerate(order_keys)}
         rows.sort(key=lambda r: rank[r["id"]])
-        live = {t["handle"] for t in terms.get("terminals", [])}
+        live = {t["handle"] for t in terms.get("terminals", [])} | {c["handle"] for c in chats}
         if self.hidden - live:  # 닫힌 터미널은 숨긴 목록에서도 지운다
             self.hidden &= live
             self._save_hidden()
         self.handles = handles
         self.tabs = tabs
-        self.workdirs = sorted({t.get("worktreePath") for t in terms.get("terminals", []) if t.get("worktreePath")})
+        self.places = places
+        self.workdirs = sorted({t.get("worktreePath") for t in terms.get("terminals", []) if t.get("worktreePath")}
+                               | {c["path"] for c in chats if c["path"]})
         rows = rows[:MAX_SESSIONS]
         shown = next((r["id"] for r in rows if active and tabs.get(handles[r["id"]]) == active), "")
         return {"ok": True, "list": rows, "a": shown}
@@ -779,7 +877,13 @@ class Orca:
 
     def _show(self, handle: str) -> None:
         """그 세션 탭으로 바꾸고 ORCA 를 앞으로 띄운다."""
-        if self._run("terminal", "switch", "--terminal", handle) is None:
+        if handle.startswith(CHAT_PREFIX):
+            # 채팅 탭을 띄우는 CLI 명령은 없다. ORCA 앱 안의 탭 띄우기(terminal.reveal)는 채팅 탭도 받는다 (이 PC 에서만)
+            status, result = _pipe_call("terminal.reveal", {"worktreeId": self.places.get(handle, ""),
+                                                            "tabId": self.tabs.get(handle, "")}, 10)
+            if status != "answered" or not result:
+                print(f"[orca] {self._title(handle)} 로 바꾸지 못했습니다")
+        elif self._run("terminal", "switch", "--terminal", handle) is None:
             print(f"[orca] {self._title(handle)} 로 바꾸지 못했습니다")
         if sys.platform == "darwin":
             subprocess.run(["open", "-b", BUNDLE_ID], capture_output=True, timeout=10)
@@ -828,6 +932,9 @@ class Orca:
             self.pending_toast = "ORCA 세션을 찾지 못했습니다\n목록을 새로 읽습니다"
             self._wake.set()
             return
+        if handle.startswith(CHAT_PREFIX):
+            self._send_chat_key(handle, shown, text, enter)
+            return
         ok = True
         if text is None:
             for keys in erase_keys():
@@ -861,6 +968,9 @@ class Orca:
             print(f"[orca] {short} 는 지금 {row['s']} 라 {shown} 을 보내지 않았습니다")
             self.pending_toast = f"{row['t']}\n상태가 바뀌어 {shown}을 보내지 않았습니다"
             return
+        if handle.startswith(CHAT_PREFIX):
+            self._send_chat_key(handle, shown, text, enter)
+            return
         ok = self._run("terminal", "send", "--terminal", handle, "--text", text) is not None
         if ok and enter:
             ok = self._run("terminal", "send", "--terminal", handle, "--enter") is not None
@@ -870,12 +980,31 @@ class Orca:
             self._show_if_mirror(handle)
         self._wake.set()  # 상태가 곧 바뀐다
 
+    def _chat_send(self, handle: str, text: str) -> bool:
+        """채팅 세션에 글을 보낸다. 채팅은 입력칸에 넣어 두는 길이 없어 바로 보내진다 (orca agent send).
+        응답을 잃어도 다시 보내지 않는다 (_run 은 CLI 를 한 번만 부른다)."""
+        return self._run("agent", "send", handle.removeprefix(CHAT_PREFIX), text) is not None
+
+    def _send_chat_key(self, handle: str, shown: str, text: str | None, enter: bool) -> None:
+        """채팅 세션의 팝업 버튼: 글 + Enter 인 것(키워드, /resume, 계속)만 메시지로 보낸다.
+        Tab·Esc·지우기와 Enter 없는 글(스킬)은 터미널 입력칸에만 맞아 보내지 않는다."""
+        if not enter or not text or not text.strip():
+            print(f"[orca] 채팅 세션이라 {shown} 을 보내지 않았습니다")
+            self.pending_toast = f"채팅 세션에는\n{shown}을 보낼 수 없습니다"
+            return
+        ok = self._chat_send(handle, text.strip())
+        print(f"[orca] {self._title(handle)} 에 {shown} {'보냈습니다' if ok else '보내지 못했습니다'}")
+        self.pending_toast = f"보냈습니다: {shown}" if ok else f"ORCA 세션에 {shown}\n보내지 못했습니다"
+        if ok:
+            self._show_if_mirror(handle)
+        self._wake.set()
+
     def _tab_title(self, tab: str | None) -> str:
         handle = next((h for h, t in self.tabs.items() if t == tab), None)
         return self._title(handle) if handle else "다른 탭"
 
     def _title(self, handle: str) -> str:
-        short = handle.removeprefix("term_")[:8]
+        short = next((k for k, v in self.handles.items() if v == handle), handle.removeprefix("term_")[:8])
         row = next((r for r in (self.state or {}).get("list", []) if r["id"] == short), None)
         return row["t"] if row else short
 
@@ -894,6 +1023,13 @@ class Orca:
         """세션 터미널에 글을 넣는다 (Enter 없이). 잘 되면 None, 안 되면 이유.
         넣기 직전에 ORCA 화면에 그 세션이 보이는지 확인한다. 받아 적는 동안 다른 세션(에이전트)이 자기 세션을
         앞으로 띄우면 글이 그쪽으로 넘어간 적이 있어, 다르면 넣지 않고 글을 클립보드에 남긴다."""
+        if handle.startswith(CHAT_PREFIX):
+            # 채팅은 세션 id 로 보내 화면에 보이는 탭과 상관없이 그 채팅에만 간다 (보이는지 볼 필요가 없다)
+            if not self._chat_send(handle, text):
+                return "ORCA 채팅에 보내지 못했습니다"
+            print(f"[orca] {self._title(handle)} 에 받아 적은 글을 보냈습니다")
+            self._wake.set()
+            return None
         ok, active = self.showing(handle)
         if not ok:
             now = self._tab_title(active)
