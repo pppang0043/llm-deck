@@ -81,10 +81,10 @@ static uint32_t usage_version = 0;  // last_usage 가 바뀔 때마다 하나씩
 static char wifi_info[48] = "시작 중...";
 
 // 화면 구성: 홈(아이콘) / 사용량 / 정보. 상태줄은 늘 위에 있다. 카메라는 camera_ui 가 위에 덮는다.
-enum View { VIEW_HOME, VIEW_USAGE, VIEW_SETTINGS, VIEW_SHORTCUTS, VIEW_ASK, VIEW_ORCA };
+enum View { VIEW_HOME, VIEW_USAGE, VIEW_SETTINGS, VIEW_ASK, VIEW_ORCA };
 static View view = VIEW_HOME;  // 켤 때 첫 화면은 홈
 static lv_obj_t *home;
-#define HOME_ICONS 6
+#define HOME_ICONS 5
 static lv_obj_t *home_icons[HOME_ICONS];
 static lv_obj_t *ask_icon_sym;  // 홈의 질문 아이콘 (말할 수 없으면 흐리게)
 static int pc_tile = 0;  // 사용량 화면에서 PC 상태 페이지의 번호 (맨 처음)
@@ -929,14 +929,10 @@ static void home_icon_event(lv_event_t *e) {
       apply_view();
       break;
     case 3:
-      view = VIEW_SHORTCUTS;
-      apply_view();
-      break;
-    case 4:
       view = VIEW_ORCA;
       apply_view();
       break;
-    case 5:
+    case 4:
       view = VIEW_SETTINGS;
       apply_view();
       break;
@@ -982,9 +978,8 @@ static void build_home() {
   add_home_icon(0, LV_SYMBOL_LIST, "사용량", COLOR_ACCENT, true);
   add_home_icon(1, LV_SYMBOL_IMAGE, "카메라", lv_color_hex(0x3A7BD5), true);
   add_home_icon(2, LV_SYMBOL_AUDIO, "질문", lv_color_hex(0x2E7D5B), true);
-  add_home_icon(3, LV_SYMBOL_KEYBOARD, "단축키", lv_color_hex(0x7E57C2), true);
-  add_home_icon(4, LV_SYMBOL_EYE_OPEN, "ORCA", lv_color_hex(0x1E6FB8), true);
-  add_home_icon(5, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B6F7A), true);
+  add_home_icon(3, LV_SYMBOL_EYE_OPEN, "ORCA", lv_color_hex(0x1E6FB8), true);
+  add_home_icon(4, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B6F7A), true);
 
   // 설정 화면 (settings.cpp)
   settings_panel = lv_obj_create(lv_scr_act());
@@ -994,7 +989,7 @@ static void build_home() {
   lv_obj_set_style_pad_all(settings_panel, 10, 0);
   settings_build(settings_panel);
 
-  // 단축 버튼, PC 상태 (pcpanel.cpp)
+  // PC 상태 (pcpanel.cpp)
   pcpanel_build(lv_scr_act());
   // 말로 묻고 글로 답받기 (askpanel.cpp)
   askpanel_build(lv_scr_act());
@@ -1002,23 +997,24 @@ static void build_home() {
   orcapanel_build(lv_scr_act());
 }
 
-// 홈 아이콘 배치: 가로 화면 3x2, 세로 화면 2x3. 가로 화면에서는 카메라와 ORCA 자리를 바꾼다.
+// 홈 아이콘 배치: 가로 화면 3+2, 세로 화면 2+2+1. 덜 찬 마지막 줄은 칸을 넓혀 빈칸 없이. 가로 화면에서는 카메라와 ORCA 자리를 바꾼다.
 static void layout_home() {
   int w = display_width(), h = display_height() - STATUS_H;
   lv_obj_set_size(home, w, h);
   lv_obj_set_pos(home, 0, STATUS_H);
   lv_obj_set_size(settings_panel, w, h);
   lv_obj_set_pos(settings_panel, 0, STATUS_H);
-  pcpanel_layout(0, STATUS_H, w, h);
   askpanel_layout(0, STATUS_H, w, h);
   orcapanel_layout(0, STATUS_H, w, h);
   int cols = w > display_height() ? 3 : 2;
   int rows = (HOME_ICONS + cols - 1) / cols;
   int cw = w / cols, ch = h / rows;
   for (int i = 0; i < HOME_ICONS; i++) {
-    int slot = cols == 3 && (i == 1 || i == 4) ? 5 - i : i;
-    lv_obj_set_size(home_icons[i], cw, 82);
-    lv_obj_set_pos(home_icons[i], (slot % cols) * cw, (slot / cols) * ch + (ch - 82) / 2);
+    int slot = cols == 3 && (i == 1 || i == 3) ? 4 - i : i;
+    int in_row = HOME_ICONS - slot / cols * cols < cols ? HOME_ICONS - slot / cols * cols : cols;
+    int rw = w / in_row;  // 덜 찬 줄은 칸을 넓혀 폭을 채운다
+    lv_obj_set_size(home_icons[i], rw, 82);
+    lv_obj_set_pos(home_icons[i], (slot % cols) * rw, (slot / cols) * ch + (ch - 82) / 2);
   }
 }
 
@@ -1038,7 +1034,6 @@ static void apply_view() {
   } else {
     lv_obj_add_flag(home, LV_OBJ_FLAG_HIDDEN);
   }
-  pcpanel_show_shortcuts(view == VIEW_SHORTCUTS);
   update_pc_watch();
   askpanel_show(view == VIEW_ASK);
   orcapanel_show(view == VIEW_ORCA);
@@ -1588,15 +1583,6 @@ void ui_show(const char *name) {
     apply_view();
     settings_open("info");
     return;
-  } else if (strcmp(name, "shortcuts") == 0 || strcmp(name, "programs") == 0) {
-    view = VIEW_SHORTCUTS;
-    pcpanel_select_shortcuts(0);
-  } else if (strcmp(name, "keywords") == 0) {
-    view = VIEW_SHORTCUTS;
-    pcpanel_select_shortcuts(1);
-  } else if (strcmp(name, "remote") == 0) {
-    view = VIEW_SHORTCUTS;
-    pcpanel_select_shortcuts(2);
   } else if (strncmp(name, "usage_", 6) == 0) {
     // 진단용: 사용량 화면의 N 번째 페이지 (0 부터)
     view = VIEW_USAGE;

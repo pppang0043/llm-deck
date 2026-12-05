@@ -51,7 +51,6 @@ import audio
 import photos
 import videos
 import sounds
-import launcher
 import mirror
 import orca
 import pcstats
@@ -171,9 +170,7 @@ def collect_all(cfg: dict) -> dict:
     # 기기에는 시계가 없어서(Wi-Fi 가 없으면 시각을 모른다) 보낼 때마다 현재 시각을 알려준다
     clock = {"now": int(time.time()), "utc_offset": time.localtime().tm_gmtoff}
     # 기기의 블루투스 설정 화면에 여러 PC 를 이름으로 보여주려고 이 PC 이름을 함께 보낸다.
-    # PC 종류는 단축키 버튼 이름을 맞추는 데 쓴다 (Mac 에서는 파워쉘 대신 터미널)
-    os_name = "mac" if sys.platform == "darwin" else "win" if sys.platform == "win32" else "linux"
-    return {"updated": datetime.now().strftime("%H:%M"), "services": services, "host": _host_name(), "os": os_name,
+    return {"updated": datetime.now().strftime("%H:%M"), "services": services, "host": _host_name(),
             **clock, **extra}
 
 
@@ -567,10 +564,8 @@ class DeviceLoop:
         self.speaker = sounds.Sounds(cfg.get("sounds", {}))
         self.movies = videos.VideoReceiver(cfg.get("videos", {}))
         self.receiver = photos.PhotoReceiver(cfg.get("photos", {}), self.movies.dir, cfg.get("scan", {}))
-        self.apps = launcher.Launcher()
         self.pc = pcstats.PcStats()
         typer.configure(cfg.get("keywords"))  # config.toml 의 키워드 버튼 (없으면 기본 목록)
-        self.keys = typer.Typer()
         self.ask = assistant.Assistant(cfg.get("assistant", {}), cfg.get("storage", {}).get("model_dir", ""))
         # ORCA 세션 상태 (10초마다), 기기에서 고른 세션에 받아쓰기
         self.sessions = orca.Orca(cfg.get("orca", {}))
@@ -605,7 +600,7 @@ class DeviceLoop:
         if isinstance(event, dict) and event.get("link_error") == "not_owner":
             print("[device] 다른 PC 가 기기를 사용 중이라 제어 명령을 거절했습니다.")
         # 한 곳에서 오류가 나도 나머지는 알림을 받는다 (오류는 기록만 하고 받는 스레드는 계속 돈다)
-        for handler in (self.speaker, self.receiver, self.movies, self.apps, self.keys, self.pc, self.ask,
+        for handler in (self.speaker, self.receiver, self.movies, self.pc, self.ask,
                         self.sessions, self.peer, self.crash, self.view):
             try:
                 handler.on_event(event)
@@ -657,7 +652,7 @@ class DeviceLoop:
         self.sent_mic = message["ask_mic"] = self.ask.mic
         # 기기 상태줄의 PC 마이크 표시와 마이크 고르기 창
         self.sent_mic_status = message["pc_mic"] = self.ask.mic_status()
-        # 키워드 버튼 이름 (기기가 바뀐 것만 저장하고 단축키 화면·ORCA 팝업을 다시 만든다)
+        # 키워드 버튼 이름 (기기가 바뀐 것만 저장하고 ORCA 팝업을 다시 만든다)
         message["keywords"] = typer.ITEMS
         # 기기 버전을 아직 모르면 다시 알려 달라고 한다 (도우미만 다시 켜면 기기는 같은 연결로 보고 알려 주지 않는다)
         if self.peer.proto is None:
@@ -753,7 +748,7 @@ class DeviceLoop:
         extra = {}
         if self.pc.due():
             extra["pc"] = self.pc.collect()
-        for source in (self.apps, self.keys, self.ask, self.sessions, self.receiver):
+        for source in (self.ask, self.sessions, self.receiver):
             if source.pending_toast:
                 # 메시지 하나에 알림 하나만 실린다. 나머지는 다음 차례에 보낸다
                 extra["toast"], source.pending_toast = source.pending_toast, None
@@ -768,7 +763,7 @@ class DeviceLoop:
             extra["orca"] = orca_state
         extra.update(self.sessions.pending_pop_commands() or {})
         pop = self.sessions.pending_pop()
-        if pop:  # 고친 키워드 이름은 단축키 화면에도 바로 보이게 함께 보낸다
+        if pop:  # 고친 키워드 이름은 기기 키워드 목록에도 바로 보이게 함께 보낸다
             extra["pop"], extra["keywords"] = pop, typer.ITEMS
         answer = self.ask.pending()
         if answer:

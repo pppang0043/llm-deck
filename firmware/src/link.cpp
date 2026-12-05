@@ -475,7 +475,6 @@ static void apply_owner_state(JsonObjectConst doc, Link from) {
   if (doc["sync_url"].is<const char *>()) cloud_set_url(doc["sync_url"]);
   // PC 상태와 알림 글 (단축 버튼을 눌렀을 때 결과 등)
   if (doc["pc"].is<JsonObjectConst>()) pcpanel_set_status(doc["pc"], doc["host"] | "");
-  if (doc["os"].is<const char *>()) pcpanel_set_os(doc["os"]);
   if (doc["keywords"].is<JsonArrayConst>()) pcpanel_set_keywords(doc["keywords"]);
   if (doc["pop_set"].is<JsonArrayConst>()) orcapanel_save_edits(doc["pop_set"]);
   if (doc["pop_sync"] | false) orcapanel_send_saved();

@@ -36,7 +36,7 @@ void ui_set_mic(bool on);
 // 사용량 화면 아래 받아쓰기 버튼과 ORCA 화면의 모양을 다시 그린다 (askpanel.cpp 가 부른다)
 void ui_refresh_talk();
 
-// 홈 화면 (아이콘 6개: 사용량, 카메라, 질문, 단축키, ORCA, 설정). 어디서든 오른쪽으로 밀면 홈으로 온다.
+// 홈 화면 (아이콘 5개: 사용량, 카메라, 질문, ORCA, 설정). 어디서든 오른쪽으로 밀면 홈으로 온다.
 // 밝기와 정보는 설정 안(디스플레이, 정보)에 있다.
 void ui_show_home();
 // 홈의 카메라 아이콘을 눌렀을 때 할 일
@@ -54,7 +54,7 @@ void ui_toast_history(char *out, size_t size);
 // 화면에 띄우지 않고 알림 기록에만 남긴다 (ORCA 완료 알림처럼 따로 보이는 것). LVGL 을 건드리지 않는다.
 void ui_log_alert(const char *text);
 
-// 화면 바꾸기: "home" / "usage" / "info"(설정 > 정보) / "settings" / "shortcuts"(= "programs") / "keywords" / "pc" / "ask" / "orca"
+// 화면 바꾸기: "home" / "usage" / "info"(설정 > 정보) / "settings" / "pc" / "ask" / "orca"
 void ui_show(const char *name);
 // 지금 화면을 사진처럼 PC 로 보낸다 (진단용)
 void ui_send_screenshot();

@@ -7,7 +7,6 @@
 
 #include "alerts.h"
 #include "battery.h"
-#include "ble_hid.h"
 #include "ble_link.h"
 #include "camera.h"
 #include "camera_ui.h"
@@ -406,12 +405,7 @@ void setup() {
   mem_log("mic");
   net_init();
   mem_log("net");
-  // 블루투스는 PC 도우미 연결 또는 키보드 모드 중 하나로 (ble_hid.h)
-  if (ble_hid_mode()) {
-    ble_hid_init();
-  } else {
-    ble_link_init();
-  }
+  ble_link_init();
   mem_log("ble");
   cloud_init();
   mem_log("cloud");
