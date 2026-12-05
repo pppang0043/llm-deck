@@ -27,6 +27,9 @@ static void (*on_sleep)() = nullptr;
 static void (*on_drive)() = nullptr;
 static CompletionInbox *inbox = nullptr;  // PSRAM
 static lv_timer_t *banner_timer = nullptr;
+// 떠 있는 팝업이 결정 대기다: S31 급함 배너처럼 누르거나 풀릴 때까지 남고, 저절로 내려가는 알림이 덮지 않는다
+static bool banner_sticky = false;
+static char banner_tag[32];  // 떠 있는 결정 대기 팝업의 꼬리표
 static void open_panel(QuickPanel &p);
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color) {
@@ -219,6 +222,7 @@ void quickpanel_init(void (*sleep_handler)(), void (*drive_handler)()) {
 }
 
 static void hide_banners(lv_timer_t *) {
+  banner_sticky = false;
   for (QuickPanel &p : panels) if (p.banner) lv_obj_add_flag(p.banner, LV_OBJ_FLAG_HIDDEN);
   if (banner_timer) lv_timer_pause(banner_timer);
 }
@@ -256,6 +260,7 @@ static void banner_clicked(lv_event_t *e) {
   // 팝업을 닫는 것만으로는 읽음 처리하지 않는다. 상단 목록에서 다시 확인할 수 있다.
   QuickPanel &p = *(QuickPanel *)lv_event_get_user_data(e);
   lv_obj_add_flag(p.banner, LV_OBJ_FLAG_HIDDEN);
+  banner_sticky = false;
 }
 
 static void status_clicked(lv_event_t *e) { open_panel(*(QuickPanel *)lv_event_get_user_data(e)); }
@@ -300,10 +305,10 @@ lv_obj_t *quickpanel_status_before(lv_obj_t *right) {
 
 void quickpanel_resolve(const char *tag) {
   if (!inbox || !tag || !*tag) return;
-  bool shown = strncmp(inbox->latest_tag(), tag, strlen(tag)) == 0;  // 떠 있는 팝업이 그 알림이다
+  if (banner_sticky && strncmp(banner_tag, tag, strlen(tag)) == 0) hide_banners(nullptr);  // 떠 있는 팝업이 그 결정이다
+  ui_resolve_alert(tag);
   if (!inbox->remove(tag)) return;
   refresh_counts();
-  if (shown) hide_banners(nullptr);
   for (QuickPanel &p : panels) if (p.open) open_panel(p);  // 보던 목록에서도 뺀다
 }
 
@@ -312,9 +317,13 @@ void quickpanel_notify(const char *text, const char *tag) {
   inbox->push(text, tag);
   refresh_counts();
   display_poke();
-  ui_log_alert(text);  // 읽음 처리한 뒤에도 설정 > 알림 기록에서 다시 볼 수 있게
+  ui_log_alert(text, tag);  // 읽음 처리한 뒤에도 설정 > 알림 기록에서 다시 볼 수 있게
   // 이미 알림을 보는 중이면 새 완료 문구를 그 자리 목록에 더한다.
   for (QuickPanel &p : panels) if (p.open) { open_panel(p); return; }
+  bool sticky = tag && *tag;
+  if (banner_sticky && !sticky) return;  // 결정 대기 팝업을 완료 소식이 덮지 않는다 (알림함에는 남는다)
+  banner_sticky = sticky;
+  snprintf(banner_tag, sizeof(banner_tag), "%s", sticky ? tag : "");
   for (QuickPanel &p : panels) {
     if (!p.banner) {
       p.banner = lv_btn_create(lv_disp_get_layer_sys(p.display));
@@ -343,7 +352,8 @@ void quickpanel_notify(const char *text, const char *tag) {
   }
   if (!banner_timer) banner_timer = lv_timer_create(hide_banners, 5000, nullptr);
   lv_timer_reset(banner_timer);
-  lv_timer_resume(banner_timer);
+  if (sticky) lv_timer_pause(banner_timer);
+  else lv_timer_resume(banner_timer);
 }
 
 bool quickpanel_is_open() {
