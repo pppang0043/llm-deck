@@ -1685,11 +1685,12 @@ struct ToastLog {
   time_t at;       // 시계를 못 맞췄으면 0
   uint32_t ms;     // 켠 뒤 시간
   char text[96];
+  char tag[32];  // 풀린 결정이면 지운다 (CompletionInbox::TAG_SIZE)
 };
 static ToastLog *toast_log = nullptr;
 static int toast_log_head = 0, toast_log_count = 0;
 
-void ui_log_alert(const char *text) {
+void ui_log_alert(const char *text, const char *tag) {
   if (!toast_log) toast_log = (ToastLog *)ps_calloc(TOAST_LOG, sizeof(ToastLog));
   if (!toast_log) return;
   char line[96];
@@ -1718,8 +1719,23 @@ void ui_log_alert(const char *text) {
   e.at = now > 1700000000 ? now : 0;
   e.ms = millis();
   strlcpy(e.text, line, sizeof(e.text));
+  strlcpy(e.tag, tag ? tag : "", sizeof(e.tag));
   toast_log_head = (toast_log_head + 1) % TOAST_LOG;
   if (toast_log_count < TOAST_LOG) toast_log_count++;
+}
+
+void ui_resolve_alert(const char *tag) {
+  if (!toast_log || !tag || !*tag) return;
+  size_t len = strlen(tag);
+  int start = (toast_log_head + TOAST_LOG - toast_log_count) % TOAST_LOG, n = 0;
+  for (int r = 0; r < toast_log_count; r++) {  // 오래된 것부터 제자리에서 당긴다 (S31 AlertRing::resolve)
+    const ToastLog &e = toast_log[(start + r) % TOAST_LOG];
+    if (strncmp(e.tag, tag, len) == 0) continue;
+    if (n != r) toast_log[(start + n) % TOAST_LOG] = e;
+    n++;
+  }
+  toast_log_count = n;
+  toast_log_head = (start + n) % TOAST_LOG;
 }
 
 void ui_toast_history(char *out, size_t size) {

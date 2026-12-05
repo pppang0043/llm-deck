@@ -2,6 +2,7 @@
 
 #include "askpanel.h"
 #include "link.h"
+#include "alerts.h"
 #include "orcapanel.h"
 #include "quickpanel.h"
 #include "ui.h"
@@ -37,6 +38,7 @@ struct Bot {
   int d[MAX_DECISIONS];  // 기다리는 결정 번호 (도우미 "d")
   int dn;
   bool has_d;
+  uint32_t asked_at;  // 이 봇의 결정 알림음을 마지막으로 낸 때 (S31 ORCA_QUIET_MS)
 };
 struct ChatLine {
   char role;  // 'm' 오너, 'b' 봇, 'n' 다른 메일 제목
@@ -606,7 +608,8 @@ static void redraw() {
   }
 }
 
-// 새 결정은 알림함(종)에 결정마다 하나씩 남기고 (권한 요청과 달리 소리·띠는 없다), 어디서든 풀리면 지운다 (S31 PR #19).
+// 새 결정은 알림함(종)에 결정마다 하나씩 남기고, 누르거나 풀릴 때까지 남는 가운데 팝업과 알림음(S31 결정 대기와 같은 limit_warn)을 낸다.
+// 어디서든 풀리면 알림함·종 수·팝업·알림 기록에서 지운다 (S31 PR #19). 권한 요청 띠와 빠른 답은 쓰지 않는다.
 // 처음 받은 목록과 새로 생긴 봇은 알리지 않는다. 목록을 못 읽었거나 잘렸으면 풀렸다고 보지 않는다
 static void tag_of(char *out, size_t size, const char *id, int n) {
   if (n >= 0) snprintf(out, size, "%s#%d;", id, n);
@@ -626,13 +629,16 @@ static void check_decisions(bool ok, bool cut) {
     seen_ok = false;
     return;
   }
+  bool ring = false;
   for (int i = 0; seen_ok && i < bot_n; i++) {
-    const Bot &b = bots[i];
+    Bot &b = bots[i];
     const Bot *was = nullptr;
     for (int j = 0; j < seen_n && !was; j++) {
       if (strcmp(seen[j].id, b.id) == 0) was = &seen[j];
     }
     if (!was) continue;
+    b.asked_at = was->asked_at;
+    bool fresh = false;  // 이번에 새 결정을 알렸다
     char name[96], text[200];
     bot_name(b, name, sizeof(name));
     if (b.has_d) {
@@ -642,6 +648,7 @@ static void check_decisions(bool ok, bool cut) {
         snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - 결정 %d", name, b.d[k]);
         tag_of(tag, sizeof(tag), b.id, b.d[k]);
         quickpanel_notify(text, tag);
+        fresh = true;
       }
       for (int k = 0; was->has_d && k < was->dn; k++) {
         if (has_num(b, was->d[k])) continue;
@@ -652,6 +659,12 @@ static void check_decisions(bool ok, bool cut) {
       snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - %d건", name, b.need);
       tag_of(tag, sizeof(tag), b.id, 0);
       quickpanel_notify(text, tag);
+      fresh = true;
+    }
+    // 같은 봇의 알림음은 1분에 한 번 (S31 ORCA_QUIET_MS. 결정이 몰려 와도 한 번)
+    if (fresh && !(b.asked_at && lv_tick_elaps(b.asked_at) < 60000)) {
+      b.asked_at = lv_tick_get() | 1;
+      ring = true;
     }
     if (b.need == 0) {
       tag_of(tag, sizeof(tag), b.id, -1);
@@ -663,6 +676,7 @@ static void check_decisions(bool ok, bool cut) {
     tag_of(tag, sizeof(tag), seen[j].id, -1);
     quickpanel_resolve(tag);
   }
+  if (ring) alerts_sound("limit_warn");  // 기기 스피커가 없으면 PC 도우미가 낸다 (companion/sounds.py)
   memcpy(seen, bots, sizeof(Bot) * bot_n);
   seen_n = bot_n;
   seen_ok = true;

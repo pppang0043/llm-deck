@@ -52,7 +52,9 @@ void ui_toast_loop();
 #define TOAST_HISTORY_SIZE 3200
 void ui_toast_history(char *out, size_t size);
 // 화면에 띄우지 않고 알림 기록에만 남긴다 (ORCA 완료 알림처럼 따로 보이는 것). LVGL 을 건드리지 않는다.
-void ui_log_alert(const char *text);
+// tag: 다른 곳에서 풀리면 지울 알림의 꼬리표 (ORCA 봇 결정). ui_resolve_alert 가 그 꼬리표로 시작하는 기록을 지운다
+void ui_log_alert(const char *text, const char *tag = "");
+void ui_resolve_alert(const char *tag);
 
 // 화면 바꾸기: "home" / "usage" / "info"(설정 > 정보) / "settings" / "pc" / "ask" / "orca"
 void ui_show(const char *name);
