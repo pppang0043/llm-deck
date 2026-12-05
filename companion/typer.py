@@ -1,12 +1,11 @@
-"""기기의 키워드 버튼({"type": 이름})을 누르면 이 PC 에서 지금 커서가 있는 곳에 정해 둔 글을 입력하고 Enter 를 누른다.
+"""키워드 목록(ORCA 세션 팝업의 키워드 버튼)과 PC 커서 자리에 글을 입력하는 도우미 (_type, type_to_previous).
 
-여기 적어 둔 글(기본 목록이나 config.toml 의 [keywords])만 입력한다 (기기나 다른 사람이 아무 글·명령이나 치게 하지 못하게).
+키워드 글은 기본 목록이나 config.toml 의 [keywords] 에만 있다 (기기나 다른 사람이 아무 글·명령이나 치게 하지 못하게).
 기기에는 버튼 이름과 id 만 보낸다 ({"keywords": ITEMS}). 기기는 누른 버튼의 id 만 돌려보내고, 글은 이 PC 에만 있다.
   - Windows: 글자를 하나씩 키보드 입력으로 보낸다 (SendInput 의 유니코드 입력. 한글도 한/영 상태와 상관없이 들어간다).
     관리자 권한으로 띄운 창에는 입력되지 않는다 (Windows 가 막는다).
   - Mac: 키보드 입력을 직접 보낸다 (CoreGraphics 의 유니코드 입력. 한/영 상태와 상관없고 클립보드를 건드리지 않는다).
     처음 한 번 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용 에서 "LLM Deck" 을 허용해야 한다 (처음 누를 때 허용 창이 뜬다).
-결과는 기기 화면에 짧은 알림으로 보낸다 (pending_toast).
 """
 
 import re
@@ -25,7 +24,7 @@ DEFAULT_KEYWORDS = [
     ("clear", "clr", "/clear"),
     ("compact", "컴팩", "/compact"),
 ]
-MAX_KEYWORDS = 7  # 기기 단축키 화면은 8칸 (마지막 칸은 Tab + Enter)
+MAX_KEYWORDS = 7  # 기기 키워드 목록 크기와 같다
 MAX_NAME = 12  # 버튼 이름 글자 수
 MAX_TEXT = 200  # 입력할 글 글자 수
 
@@ -91,7 +90,7 @@ def configure(section: dict | None) -> None:
 
 
 def apply_saved(names: dict[str, str], texts: dict[str, str]) -> None:
-    """고쳐 저장한 표시명·글을 키워드에 덮는다. 단축키 화면과 기기 알림도 이것을 쓴다."""
+    """고쳐 저장한 표시명·글을 키워드에 덮는다. 기기 알림도 이것을 쓴다."""
     global KEYWORDS, ITEMS
     entries = [(kid, names.get(kid, name), texts.get(kid, text)) for kid, name, text in BASE_ENTRIES]
     KEYWORDS = {kid: text for kid, _, text in entries}
@@ -99,38 +98,6 @@ def apply_saved(names: dict[str, str], texts: dict[str, str]) -> None:
 
 
 configure(None)
-# 글 없이 키만 누르는 버튼 (이름 -> 화면 알림에 쓰는 이름, Enter 앞에 Tab 을 누를지).
-# Tab + Enter 는 Claude Code 가 흐리게 보여준 추천 문장을 받아서 바로 보낸다.
-# (ORCA 화면 아래 버튼은 앞에 있는 창이 아니라 고른 세션에 보내야 해서 orca.py 가 따로 맡는다)
-KEY_PRESSES = {
-    "tab_enter": ("Tab + Enter", True),
-}
-
-
-class Typer:
-    def __init__(self) -> None:
-        self.pending_toast: str | None = None
-
-    def on_event(self, event: dict) -> None:
-        name = event.get("type")
-        if not isinstance(name, str):
-            return
-        if name in KEY_PRESSES:
-            shown, tab = KEY_PRESSES[name]
-            error = _type("", tab=tab)
-            print(f"[type] {shown} {'눌렀습니다' if not error else '누르지 못했습니다: ' + error}")
-            self.pending_toast = f"눌렀습니다: {shown}" if not error else f"누르지 못했습니다\n{error}"
-            return
-        text = KEYWORDS.get(name)
-        if text is None:
-            print(f"[type] 모르는 키워드 버튼: {name}")
-            self.pending_toast = "PC 도우미가 모르는 키워드입니다\n도우미를 새로 깔아 주세요"
-            return
-        error = _type(text, enter=wants_enter(text))
-        print(f"[type] \"{text}\" {'입력했습니다' if not error else '입력하지 못했습니다: ' + error}")
-        self.pending_toast = f"입력했습니다: {text.strip()}" if not error else f"입력하지 못했습니다\n{error}"
-
-
 def _type(text: str, enter: bool = True, tab: bool = False) -> str | None:
     """글을 입력한다 (tab 이면 글 뒤에 Tab, enter 면 끝에 Enter). 잘 되면 None, 안 되면 이유."""
     try:

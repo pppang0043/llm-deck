@@ -29,7 +29,7 @@ LV_FONT_DECLARE(font_ko_20);
 #define MAX_PAGES ((MAX_ROWS + PER_PAGE - 1) / PER_PAGE)
 #define HEAD_H 20  // 버튼 위 프로젝트 이름 자리
 #define GAP 6
-// 세션을 띄우면 아래에서 세션 버튼 위에 겹쳐 뜨는 단축키 팝업 (버튼을 여러 칸으로)
+// 세션을 띄우면 아래에서 세션 버튼 위에 겹쳐 뜨는 키 팝업 (버튼을 여러 칸으로)
 #define POP_BTN_H 32
 #define POP_BTN_MIN_W 52  // 버튼이 이보다 좁아지지 않는다. 줄에 다 안 들어가면 그 줄을 옆으로 밀어 본다
 #define POP_FIT_MAX 5     // 버튼이 이만큼 이하인 줄은 밀지 않고 한 화면에 다 넣는다 (넘치면 버튼을 줄인다)
@@ -1365,7 +1365,7 @@ static void build_pop() {
   pop_title = add_label(pop, "", &font_ko_14, COLOR_ACCENT);
   lv_label_set_long_mode(pop_title, LV_LABEL_LONG_DOT);
   lv_obj_align(pop_title, LV_ALIGN_TOP_LEFT, 0, 2);
-  // 단축키 화면의 키워드 (단축키 설정과 같은 목록), 그 아래 키
+  // 키워드 (pcpanel.cpp 의 목록), 그 아래 키
   pop_list = lv_obj_create(pop);
   lv_obj_remove_style_all(pop_list);
   lv_obj_set_flex_flow(pop_list, LV_FLEX_FLOW_COLUMN);

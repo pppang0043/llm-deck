@@ -221,8 +221,8 @@ class Rig:
         self.plugged = False
         self.on_sleep = None
         for path, fake in {
-            (main.audio, "Player"): Part, (main.sounds, "Sounds"): Part, (main.launcher, "Launcher"): Part,
-            (main.typer, "Typer"): Part, (main.crash_watch, "CrashWatch"): CrashPart,
+            (main.audio, "Player"): Part, (main.sounds, "Sounds"): Part,
+            (main.crash_watch, "CrashWatch"): CrashPart,
             (main.assistant, "Assistant"): FakeAssistant, (main.orca, "Orca"): FakeOrca,
             (main.photos, "PhotoReceiver"): FakePhotos, (main.videos, "VideoReceiver"): FakeVideos,
             (main.pcstats, "PcStats"): FakePc, (main.version, "Peer"): FakePeer,
@@ -634,7 +634,7 @@ def test_quiet_tick_sends_nothing_extra(rig):
 
 
 def test_pop_is_sent_with_keywords(rig):
-    # 팝업 버튼을 고치면 단축키 화면의 키워드 이름도 함께 바뀌어야 한다
+    # 팝업 버튼을 고치면 기기 키워드 목록의 이름도 함께 바뀌어야 한다
     usb = FakeTransport()
     rig.transports = [usb]
 
@@ -691,12 +691,12 @@ def test_toasts_from_any_source_are_forwarded_and_cleared(rig):
 
     def fill(count):
         if count == 1:
-            rig.parts["Launcher"].pending_toast = "launcher"
+            rig.parts["Orca"].pending_toast = "orca"
 
     rig.on_sleep = fill
     rig.run(ticks=3)
-    assert _small_messages(usb) == [{"toast": "launcher", "host": "pc"}]
-    assert rig.parts["Launcher"].pending_toast is None
+    assert _small_messages(usb) == [{"toast": "orca", "host": "pc"}]
+    assert rig.parts["Orca"].pending_toast is None
 
 
 def test_two_toasts_at_once_are_both_delivered(rig):
@@ -705,12 +705,12 @@ def test_two_toasts_at_once_are_both_delivered(rig):
 
     def fill(count):
         if count == 1:
-            rig.parts["Launcher"].pending_toast = "launcher"
             rig.parts["Assistant"].pending_toast = "assistant"
+            rig.parts["Orca"].pending_toast = "orca"
 
     rig.on_sleep = fill
     rig.run(ticks=4)
-    assert [m["toast"] for m in _small_messages(usb)] == ["launcher", "assistant"]
+    assert [m["toast"] for m in _small_messages(usb)] == ["assistant", "orca"]
 
 
 def test_mic_changes_are_sent_once(rig):
@@ -761,7 +761,7 @@ def test_event_reaches_every_part_even_if_one_fails(rig, capsys):
 
     rig.parts["Sounds"].on_event = broken
     rig.on_event({"sound": "mic_on"})
-    for name in ("VideoReceiver", "PhotoReceiver", "Launcher", "Typer", "PcStats", "Assistant", "Orca", "Peer", "CrashWatch"):
+    for name in ("VideoReceiver", "PhotoReceiver", "PcStats", "Assistant", "Orca", "Peer", "CrashWatch"):
         assert rig.parts[name].events == [{"sound": "mic_on"}], name
 
 

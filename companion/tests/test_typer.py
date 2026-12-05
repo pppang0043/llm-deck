@@ -3,56 +3,9 @@ import pytest
 import typer
 
 
-@pytest.fixture
-def typed(monkeypatch):
-    calls = []
-    monkeypatch.setattr(typer, "_type", lambda text, enter=True, tab=False: calls.append((text, tab)) or None)
-    return calls
-
-
 def test_push_keyword_present():
     assert "push" in typer.KEYWORDS
     assert typer.KEYWORDS["push"]
-
-
-@pytest.mark.parametrize("name", sorted(typer.KEYWORDS))
-def test_whitelisted_keywords_typed(typed, name):
-    t = typer.Typer()
-    t.on_event({"type": name})
-    assert typed == [(typer.KEYWORDS[name], False)]
-    assert t.pending_toast.startswith("입력했습니다")
-
-
-@pytest.mark.parametrize("event", [
-    {"type": "rm -rf /"}, {"type": "커밋해줘"}, {"type": ""}, {"type": 1}, {"type": None}, {},
-    {"type": "PUSH"},
-])
-def test_other_names_not_typed(typed, event):
-    typer.Typer().on_event(event)
-    assert typed == []
-
-
-def test_orchestration_types_space_without_enter(monkeypatch):
-    calls = []
-    monkeypatch.setattr(typer, "_type", lambda text, enter=True, tab=False: calls.append((text, enter)) or None)
-    t = typer.Typer()
-    t.on_event({"type": "orchestration"})  # 뒤에 할 일을 이어 적도록 띄어쓰기 하나만, Enter 는 없다
-    t.on_event({"type": "clear"})
-    assert calls == [("/orchestration ", False), ("/clear", True)]
-    assert t.pending_toast == "입력했습니다: /clear"
-
-
-def test_tab_enter_presses_keys_only(typed):
-    t = typer.Typer()
-    t.on_event({"type": "tab_enter"})
-    assert typed == [("", True)]
-
-
-def test_type_error_reported(monkeypatch):
-    monkeypatch.setattr(typer, "_type", lambda *a, **k: "막혔습니다")
-    t = typer.Typer()
-    t.on_event({"type": "push"})
-    assert "입력하지 못했습니다" in t.pending_toast
 
 
 @pytest.fixture
@@ -74,15 +27,11 @@ def test_defaults_keep_old_ids():
     assert all(set(item) == {"id", "name", "obj"} for item in typer.ITEMS)
 
 
-def test_configured_list_replaces_whitelist(typed, restore):
+def test_configured_list_replaces_whitelist(restore):
     typer.configure({"items": [{"name": "테스트", "text": "테스트 돌려줘"}, {"name": "리뷰", "text": "/review"}]})
     assert typer.KEYWORDS == {"k0": "테스트 돌려줘", "k1": "/review"}
     assert [i["name"] for i in typer.ITEMS] == ["테스트", "리뷰"]
     assert typer.ITEMS[0]["obj"] == "\"테스트 돌려줘\"를"
-    t = typer.Typer()
-    t.on_event({"type": "k1"})
-    t.on_event({"type": "commit"})  # 설정한 목록에 없는 예전 이름은 입력하지 않는다
-    assert typed == [("/review", False)]
 
 
 @pytest.mark.parametrize("items", [

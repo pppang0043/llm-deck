@@ -1,8 +1,7 @@
-"""Windows 에서 PowerShell 대신 쓰는 것: 답 읽어 주기(speech.py, SAPI)와 파워쉘 버튼의 명령 프롬프트 대안(launcher.py)."""
+"""Windows 에서 PowerShell 대신 쓰는 것: 답 읽어 주기(speech.py, SAPI)."""
 
 import sys
 
-import launcher
 import speech
 
 
@@ -61,37 +60,3 @@ def test_windows_powershell_fallback_only_when_allowed(monkeypatch):
     assert args[0] == "powershell" and "-ExecutionPolicy" not in args and env[speech._TEXT_ENV] == "답"
     s.speak("또")
     assert len(spawned) == 2  # SAPI 는 한 번만 시도한다
-
-
-def test_powershell_button_falls_back_to_cmd(monkeypatch):
-    monkeypatch.setattr(sys, "platform", "win32")
-    opened = []
-
-    def fake_open(win_name, mac_name, admin=False, cancelled=None):
-        opened.append(win_name)
-        return win_name == "cmd"
-
-    monkeypatch.setattr(launcher.Launcher, "_open", staticmethod(fake_open))
-    monkeypatch.setattr(launcher.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
-    app = launcher.Launcher()
-    app.on_event({"launch": "powershell"})
-    assert opened == ["powershell", "cmd"]
-    assert app.pending_toast == "파워쉘 대신 명령 프롬프트를 열었습니다"
-
-
-def test_declined_admin_prompt_is_not_asked_again(monkeypatch):
-    monkeypatch.setattr(sys, "platform", "win32")
-    opened = []
-
-    def fake_open(win_name, mac_name, admin=False, cancelled=None):
-        opened.append((win_name, admin))
-        if cancelled is not None:
-            cancelled[win_name] = True  # [아니요]
-        return False
-
-    monkeypatch.setattr(launcher.Launcher, "_open", staticmethod(fake_open))
-    monkeypatch.setattr(launcher.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
-    app = launcher.Launcher()
-    app.on_event({"launch": "powershell_admin"})
-    assert opened == [("powershell", True)]
-    assert "허용하지 않았습니다" in app.pending_toast

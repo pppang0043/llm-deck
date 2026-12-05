@@ -420,12 +420,9 @@ def test_send_key_defaults_unchanged(o):
     assert o.sent_cmds == [("terminal", "send", "--terminal", "term_abc", "--text", "/proto-design ")]
 
 
-def test_typer_uses_saved_keyword(o, monkeypatch):
-    calls = []
-    monkeypatch.setattr(typer, "_type", lambda text, enter=True, tab=False: calls.append((text, enter)) or None)
+def test_typer_uses_saved_keyword(o):
     assert save(o, begin(o, "push"), text="올려 ")[0] == 200
-    typer.Typer().on_event({"type": "push"})
-    assert calls == [("올려 ", False)]
+    assert typer.KEYWORDS["push"] == "올려 "
 
 
 # --- 신규 ---
