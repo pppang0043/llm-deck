@@ -14,7 +14,8 @@
   - 터미널 출력이 IDLE_HIDE_S 동안 없던 세션은 보내지 않는다 (지금 보이는 세션, 권한 요청·작업 중인 세션은 남긴다. S31 과 같다).
   - 채팅 세션(orca agent list 의 kind "chat")도 같은 목록에 넣는다 (터미널 제목 앞에 "[터미널] " 을 붙여 구분한다). 누르면 그 탭을 띄우고(terminal.reveal),
     받아 적은 글과 Enter 로 끝나는 팝업 글은 orca agent send 로 바로 보낸다 (채팅엔 입력칸에 넣어 두는 길이 없다).
-    오너가 직접 연 작업 공간의 채팅만 넣는다. 봇·/orchestration 이 만든 작업 공간과 워커 채팅은 빼고, 봇 결정은 S31 과 PC 창이 맡는다.
+    오너가 연 작업 공간과 봇 홈의 채팅("IOT · Home" 처럼 봇 이름을 앞에)을 넣는다. 봇·/orchestration 이 워커에게 만든 작업 공간과
+    워커 채팅은 뺀다. 봇 결정 답하기는 S31 과 PC 창이 맡는다.
 ORCA 가 꺼져 있거나 orca 명령을 못 찾으면 {"ok": false} 를 보낸다.
 """
 
@@ -447,16 +448,19 @@ def _tab_labels() -> dict[str, str]:
 
 def chat_sessions(listing: dict, ps: dict) -> list[dict]:
     """ORCA 채팅 세션 (orca agent list 의 kind "chat"). 요즘 ORCA 세션은 대부분 채팅이라 terminal list 에 없다 (2026-12-06).
-    오너가 직접 연 작업 공간의 채팅만 넣는다 (아래 기준). S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
+    오너가 연 작업 공간과 봇 홈의 채팅만 넣고, 워커 작업 공간과 워커 채팅은 뺀다 (아래 기준). S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
     돌려주는 것: [{"handle": "chat:<세션 id>", "tab", "worktreeId", "path", "title", "agent": worktree ps 의 항목 또는 None,
-    "state": agent list 의 상태, "updatedAt"}]"""
-    agents, paths = {}, {}
+    "state": agent list 의 상태, "updatedAt", "bot": 봇 홈 채팅이면 봇 이름}]"""
+    agents, paths, bots = {}, {}, {}
     for wt in ps.get("worktrees", []):
-        # 봇·/orchestration 이 만든 작업 공간(new-child worktree, 봇 홈 폴더)은 creatorProvenance 가 {"kind": "host"} 이고
-        # 오너가 ORCA 에 넣은 프로젝트는 비어 있다 (2026-12-06 worktree ps 로 확인). 그런 작업 공간의 채팅은 모두 뺀다
-        if wt.get("creatorProvenance") or wt.get("botHome"):
+        # 봇·/orchestration 이 워커에게 만들어 준 작업 공간(new-child worktree)은 creatorProvenance 가 {"kind": "host"} 이고
+        # 오너가 ORCA 에 넣은 프로젝트는 비어 있다 (2026-12-06 worktree ps 로 확인). 봇 홈 폴더도 host 지만
+        # 오너가 봇 Home 과 그 봇의 채팅으로 일하므로 남긴다
+        if wt.get("creatorProvenance") and not wt.get("botHome"):
             continue
         paths[wt.get("worktreeId")] = wt.get("path") or ""
+        if wt.get("botHome") and wt.get("bot"):
+            bots[wt.get("worktreeId")] = wt["bot"]
         for agent in wt.get("agents", []):
             agents[agent.get("paneKey")] = agent
     found = []
@@ -473,6 +477,7 @@ def chat_sessions(listing: dict, ps: dict) -> list[dict]:
         path = paths[chat.get("worktreeId")]
         found.append({"handle": CHAT_PREFIX + sid, "tab": pane.split(":")[0], "worktreeId": chat.get("worktreeId") or "",
                       "path": path, "title": chat.get("title") or "", "agent": agent,
+                      "bot": bots.get(chat.get("worktreeId")),
                       "state": chat.get("state"), "updatedAt": chat.get("updatedAt")})
     return found
 
@@ -715,6 +720,8 @@ class Orca:
                     and not (active and tab == active)):
                 continue
             title = labels.get(tab) or _short_title(chat["title"])
+            if chat["bot"]:
+                title = f"{chat['bot']} · {title}"  # 봇 채팅은 "IOT · Home" 처럼
             rows.append(_row(short, title, chat["path"], state, chat["agent"]))
             handles[short] = handle
             tabs[handle] = tab

@@ -464,9 +464,11 @@ def _chat_orca(o, monkeypatch, chats, ps_agents=(), terms=()):
     """채팅 세션만 있는 ORCA (2026-12-06: 세션이 모두 채팅이라 terminal list 가 비었다)."""
     host = {"kind": "host"}  # 봇·/orchestration 이 만든 작업 공간
     ps = {"worktrees": [{"worktreeId": "w1", "path": "/p/app", "creatorProvenance": None, "agents": list(ps_agents)},
-                        {"worktreeId": "wb", "path": "/b/iot", "creatorProvenance": host, "botHome": True, "agents": []},
+                        {"worktreeId": "wb", "path": "/b/iot", "creatorProvenance": host, "botHome": True, "bot": "IOT",
+                         "agents": []},
                         {"worktreeId": "wc", "path": "/w/conch", "creatorProvenance": host, "agents": []}]}
-    monkeypatch.setattr(orca, "_tab_labels", lambda: {"structured-agent-session-a": "내 채팅"})
+    monkeypatch.setattr(orca, "_tab_labels", lambda: {"structured-agent-session-a": "내 채팅",
+                                                     "structured-agent-session-b": "Home"})
 
     def run(*args, **k):
         if args[:2] == ("worktree", "ps"):
@@ -495,8 +497,9 @@ def test_read_lists_chat_sessions(o, monkeypatch):
     _chat_orca(o, monkeypatch, chats, [worker, done_worker, asking])
     state = o._read()
     assert state["ok"]
-    assert state["list"] == [{"id": "ca", "t": "내 채팅", "p": "app", "s": "waiting", "q": True, "m": "고를까요?"}]
-    assert o.handles == {"ca": "chat:a"}
+    assert state["list"] == [{"id": "ca", "t": "내 채팅", "p": "app", "s": "waiting", "q": True, "m": "고를까요?"},
+                             {"id": "cb", "t": "IOT · Home", "p": "iot", "s": "done"}]
+    assert o.handles == {"ca": "chat:a", "cb": "chat:b"}
     assert o.tabs["chat:a"] == "structured-agent-session-a" and o.places["chat:a"] == "w1"
 
 
