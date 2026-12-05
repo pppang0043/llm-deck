@@ -1513,6 +1513,8 @@ class Assistant:
                 if _drop_made_up(question) != question:
                     print(f"[assistant] 조용한 소리에서 지어낸 말로 보여 버립니다: {question}")
                     question = ""
+                if not question and take.dictate and take.orca_target and self.orca:
+                    self.orca.dictation_failed(take.orca_target)  # 결정 받아쓰기면 기기의 "보내는 중"을 실패로
                 if not question:
                     hint = "다시 말해 주세요"
                     if peak < QUIET_PEAK:

@@ -1,0 +1,29 @@
+#pragma once
+
+#include <ArduinoJson.h>
+#include <lvgl.h>
+
+// ORCA 화면의 봇 탭 (S31 deck 의 봇 탭과 같은 기능, companion/orca.py 의 봇 부분).
+// 위쪽 '봇 | 세션' 탭은 봇이 있을 때만 보이고, 봇 탭이 먼저다. 봇 목록 -> 봇을 누르면 결정이 있으면 결정 창, 없으면 대화.
+//   PC -> 기기: 목록의 봇 줄 {"id": "bot_" + 8자, "t": 이름 (" · 결정 N" 이 붙을 수 있다), "p": "bot", "s": 상태, "n": 결정 수, "d": [결정 번호]}
+//              고른 봇의 대화 "chat": {"id", "m": [[역할, 글]], "items": [{"n", "q", "o", "t", "g", "x", "rec", "xo", "xq"}], "xi"}
+//              결정 답의 결과 "r": {"id", "n", "ok", "k": 순번, "e": 이유}
+//   기기 -> PC: 봇 열기 {"orca": "activate", "id"}, 결정 답 {"bot": "answer", "id", "item", "opt"},
+//              받아쓰기 직전 {"bot": "dictate_item", "id", "item": n (대화 화면은 0)} 뒤 {"ask": "start", "mode": "dictate", "orca": id}
+// 결정 대기 봇은 세션 목록(권한 요청 띠, 빠른 답, 알림음)에 넣지 않는다. 새 결정은 알림함(종)에 남기고, 어디서 풀리든 지운다.
+
+#define ORCABOT_TAB_H 30  // 위쪽 '봇 | 세션' 탭 줄
+
+void orcabot_build(lv_obj_t *panel);
+// 탭 줄 아래 영역 (panel 안 좌표)
+void orcabot_layout(int w, int h);
+// PC 가 보낸 {"orca": {...}} 에서 봇 줄, 대화, 결과를 읽는다. 세션 목록(orcapanel.cpp)은 봇 줄을 건너뛴다
+void orcabot_set(JsonObjectConst orca);
+bool orcabot_is_bot(JsonObjectConst row);
+// 탭 줄이 보이는지 (봇이 하나라도 있다), 봇 탭을 보고 있는지
+bool orcabot_tabs();
+bool orcabot_tab_shown();
+// ORCA 화면이 보이는지 (보일 때만 그린다)
+void orcabot_show(bool on);
+// 받아쓰기 진행이 바뀌었을 때 등 다시 그린다
+void orcabot_refresh();

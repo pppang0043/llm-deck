@@ -12,10 +12,19 @@
   - 세션 팝업 버튼을 꾹 누른 수정·위치 조정: {"orca": "edit", "key": id}, 보드에 저장된 내용 {"orca": "saved_*"}. popbuttons.py 참고.
   - 받아쓰기에서 "슬래시 커밋" 처럼 말하면 "/commit" 으로 바꾼다 (Claude Code 의 / 명령·스킬). slash_words 참고.
   - 터미널 출력이 IDLE_HIDE_S 동안 없던 세션은 보내지 않는다 (지금 보이는 세션, 권한 요청·작업 중인 세션은 남긴다. S31 과 같다).
-  - 채팅 세션(orca agent list 의 kind "chat")도 같은 목록에 넣는다 (터미널 제목 앞에 "[터미널] " 을 붙여 구분한다). 누르면 그 탭을 띄우고(terminal.reveal),
-    받아 적은 글과 Enter 로 끝나는 팝업 글은 orca agent send 로 바로 보낸다 (채팅엔 입력칸에 넣어 두는 길이 없다).
-    오너가 연 작업 공간과 봇 홈의 채팅("IOT · Home" 처럼 봇 이름을 앞에)을 넣는다. 봇·/orchestration 이 워커에게 만든 작업 공간과
-    워커 채팅은 뺀다. 봇 결정 답하기는 S31 과 PC 창이 맡는다.
+  - ORCA 봇(orca bot list)은 목록 맨 앞에 넣는다: {"id": "bot_" + 봇 id 앞 8자, "t": 봇 이름, "p": "bot", "s": 상태}.
+    상태는 봇 채팅(orca agent list)에서: 결정 기다림(Needs you)이 있으면 permission ("· 결정 N"), 어느 채팅이든 일하면 working,
+    아니면 홈 채팅의 상태. 봇에 받아 적은 글은 orca orchestration send --to bot:<이름> 으로 보낸다.
+    키 버튼과 빠른 답은 봇에 보내지 않는다.
+  - 봇 줄에는 결정 기다림 수 "n" 이 붙는다. 기기에서 봇을 고르면(activate) 그 봇 홈 채팅의 최근 대화와 결정 항목을 보낸다
+    (2초마다 다시 읽는다): "orca": {..., "chat": {"id": 봇 줄 id, "m": [["me"|"bot"|"note", 글], ...],
+    "items": [{"n": 항목 번호, "q": 질문, "o": [선택지, ...], "rec": [추천 선택지 번호, ...]}]}}. 기기 봇 화면이 말풍선과 결정 버튼으로 보인다.
+  - 기기에서 결정을 누르면 {"bot": "answer", "id": 봇 줄 id, "item": n, "opt": 선택지 번호}.
+    지금 보낸 항목·선택지일 때만 orca orchestration send --from s31-deck --to bot:<이름> --item <n> 으로 봇에 전한다.
+  - 결정 창의 받아쓰기: 녹음 직전에 {"bot": "dictate_item", "id", "item": n} (대화 화면의 받아쓰기는 item 0 으로 지운다).
+    다음에 그 봇으로 가는 받아쓰기 글을 같은 --item <n> 경로로 "결정 n: 글" 로 보낸다 (DICTATE_ITEM_S 안에서 한 번).
+  - 결정 답(선택지, 받아쓰기)의 결과는 orca 상태의 "r": {"id": 봇 줄 id, "n": 항목, "ok": bool, "k": 순번, "e": 이유} 로 알린다.
+    기기는 이 결과를 받을 때까지 그 항목을 "보내는 중"으로 두고, 실패하면 같은 항목에서 다시 고르게 한다.
 ORCA 가 꺼져 있거나 orca 명령을 못 찾으면 {"ok": false} 를 보낸다.
 """
 
@@ -42,11 +51,24 @@ TAB_POLL_SECONDS = 0.1  # 선택 탭 읽기는 1ms 쯤이다. 바뀌면 전송 �
 # ORCA 는 탭을 바꾸면 이만큼 뒤에 화면 상태를 저장한다 (재 보니 1~1.5초)
 ACTIVE_TAB_LAG_SECONDS = 2.0
 MAX_SESSIONS = 24  # 기기 orcapanel.cpp 의 MAX_ROWS
+# 봇에 보내는 메시지의 보낸 이 (도우미는 자기 터미널이 없다). S31 도우미와 같은 이름이라 서로 붙인 질문 표식([q:])을 알아본다:
+# 같은 Mac 에 S3 와 S31 이 붙어 있어도 같은 결정에 두 번 답하지 않는다 (answered_marks, _claim). S3 가 보낸 것은 본문에 "S3" 로 적힌다
+BOT_SENDER = "s31-deck"
+CHAT_MAX_BYTES = 2400  # 대화 전체 (UTF-8). 기기 한 줄은 16KB 까지 (말풍선 + 결정 3개 + 세션 목록이 한 줄에 간다)
+CHAT_MSG_BYTES = 600  # 말풍선 하나 (기기 DeckChatLine.text 640)
+OPTION_BYTES = 160  # 결정 선택지 하나 (기기 opts 256). 버튼 안에서 줄을 넘겨 끝까지 보인다
+DETAIL_BYTES = 1000  # 결정 본문 (ORCA question.text, 기기 detail 1024). "자세히"로 펼쳐 본다. 넘치면 DETAIL_MORE. 늘리면 test_worst_case_line_fits_device
+DETAIL_MORE = "… (Orca에서 보기)"
+CHAT_MAX_MSGS = 10  # 기기 DECK_CHAT_LINES
+MAX_ITEMS, MAX_OPTIONS = 3, 4  # 기기 DECK_CHAT_ITEMS, DECK_ITEM_OPTIONS
+MAX_DECISION_IDS = 8  # 기기 DECK_MAX_DECISIONS: 봇 줄의 대기 결정 번호 "d" (기기가 풀린 결정의 알림만 지운다)
+ANSWER_LOG = 5  # PC 창 "보낸 답"에 남기는 최근 결과 수
+DICTATE_ITEM_S = 120  # 결정 받아쓰기를 누른 뒤 이 안에 받아 적은 글만 그 항목의 답으로 본다 (녹음 60초 + 받아쓰기)
+BOT_CHAT_SECONDS = 3  # 일하는 중인 봇의 대화는 이만큼 자주 미리 읽는다 (새 답이 누르기 전에 와 있게. 봇마다 약 0.2초)
+BOT_POLL_SECONDS = 10  # 봇 상태 읽기는 CLI 3 + 봇마다 2번 (Mac 은 한 번에 0.3초쯤). "작업 끝" 알림이 이만큼 늦을 수 있다
 IDLE_HIDE_S = 24 * 3600  # 터미널 출력이 이만큼 없던 세션은 목록에서 뺀다
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 BUNDLE_ID = "com.stablyai.orca"  # Mac 의 ORCA 앱
-CHAT_PREFIX = "chat:"  # 채팅 세션의 handle 앞 (터미널은 "term_")
-TERMINAL_MARK = "[터미널] "  # 기기 목록에서 터미널을 채팅과 구분한다 (세션은 대부분 채팅이라 드문 쪽에 단다)
 HIDDEN_FILE = Path.home() / ".llm-deck" / "orca_hidden.json"  # 기기에서 숨긴 터미널 handle 들
 # /orchestration 이 워커에게 주는 첫 글. 일을 끝낸 워커는 ORCA 가 parentPaneKey 를 지워서 이것으로도 알아본다
 WORKER_PROMPT = "You are working inside Orca, a multi-agent IDE."
@@ -69,6 +91,88 @@ SKILLS = ("proto-design", "minipc")
 ERASE_CHUNK = 5
 ERASE_BELOW = 20  # 커서 아래로 지우는 줄 수 (보통 커서는 맨 끝이라 0)
 ERASE_ABOVE = 50  # 커서 위로 지우는 줄 수
+
+
+def _cut_more(text: str, size: int) -> str:
+    """_cut 과 같되 잘렸으면 DETAIL_MORE 를 붙인다 (기기에서 끝까지 못 보면 Orca 에서 본다)"""
+    data = text.encode()
+    return text if len(data) <= size else data[:size - len(DETAIL_MORE.encode())].decode(errors="ignore").rstrip() + DETAIL_MORE
+
+
+def _cut(text: str, size: int) -> str:
+    """UTF-8 로 size 바이트까지 (앞을 남기고 … 를 붙인다)"""
+    data = text.encode()
+    return text if len(data) <= size else data[:size - 3].decode(errors="ignore") + "…"
+
+
+def answered_marks(entries: list) -> set[str]:
+    """봇 채팅에서 도우미(어느 PC 든)가 답한 질문의 eventId (_mark 표식)"""
+    return {m for e in entries if BOT_SENDER in (e.get("text") or "") for m in re.findall(r"\[q:([^\]\s]+)\]", e.get("text") or "")}
+
+
+def _mark(key: tuple) -> str:
+    """답 본문 끝의 질문 표식. 다른 PC 의 도우미가 이 질문에 이미 답했는지 채팅에서 찾는다 (Orca._answered_in_chat)"""
+    return f"\n[q:{key[2]}]" if key[2] else ""
+
+
+def chat_messages(entries: list) -> list[list[str]]:
+    """orca agent read 의 entries 를 기기 말풍선 [역할, 글] 로. 역할: me(오너, 기기 받아쓰기), bot, note(다른 메일 제목).
+    최근 CHAT_MAX_MSGS 개, 모두 합쳐 CHAT_MAX_BYTES 까지 (오래된 것부터 버린다)."""
+    out = []
+    for e in entries:
+        text = (e.get("text") or "").strip() if e.get("kind") == "message" else ""
+        if not text or text == "NO_REPLY":
+            continue
+        if e.get("role") == "assistant":
+            role = "bot"
+        elif text.startswith("────"):  # 다른 에이전트·ORCA 가 보낸 메일. 기기에서 보낸 받아쓰기만 본문을 보인다
+            head, _, rest = text.partition("\n")
+            subject, _, body = rest.partition("\n")
+            if BOT_SENDER in head:
+                # 결정 답은 제목("결정 25: A")만, 받아 적은 글은 본문만. ORCA 가 붙이는 [Payload: …], [Reply: …] 는 사람이 읽을 것이 아니다
+                subject = subject.removeprefix("Subject: ").strip()
+                body = body.split("\n[Payload:")[0].split("\n[Reply:")[0].strip()
+                role, text = "me", subject if re.match(r"결정 \d+: ", subject) else body
+            else:
+                sender = head.strip("─ ").removeprefix("From: ").split(" (")[0]
+                role, text = "note", f"{sender}: {subject.removeprefix('Subject: ')}"
+        else:
+            role = "me"
+        out.append([role, _cut(text.replace("**", "").replace("`", ""), CHAT_MSG_BYTES)])
+    out = out[-CHAT_MAX_MSGS:]
+    while sum(len(t.encode()) for _, t in out) > CHAT_MAX_BYTES:
+        out.pop(0)
+    return out
+
+
+def question_parts(item: dict) -> tuple[str, list[str], list[int]]:
+    """Needs you 항목의 질문과 선택지 (없으면 제목). ORCA 1.4 의 실제 모양 (2026-11-27 확인, tests/fixtures/orca_needs_you.json):
+    question = {"text": 긴 설명, "gist", "decisions": [{"question", "replies": [{"label", "recommended"}]}]}.
+    다른 모양(questions, options, choices)도 받는다. 셋째는 추천 선택지(recommended: true)의 번호."""
+    q = item.get("question")
+    for key in ("decisions", "questions"):
+        if isinstance(q, dict) and isinstance(q.get(key), list) and q[key]:
+            q = q[key][0]
+    if isinstance(q, list) and q:
+        q = q[0]
+    text, options, recommended = "", [], []
+    if isinstance(q, str):
+        text = q
+    elif isinstance(q, dict):
+        text = next((q[k] for k in ("question", "ask", "text", "title") if isinstance(q.get(k), str)), "")
+        for o in q.get("replies") or q.get("options") or q.get("choices") or []:
+            label = o if isinstance(o, str) else (o.get("label") or o.get("text")) if isinstance(o, dict) else None
+            if isinstance(label, str) and label.strip():
+                if isinstance(o, dict) and o.get("recommended") is True:
+                    recommended.append(len(options))
+                options.append(label.strip())
+    return (text or item.get("title") or "").strip(), options, recommended
+
+
+def item_question(item: dict) -> tuple[str, list[str]]:
+    """질문과 선택지 (question_parts 에서 추천 번호를 뺀 것)"""
+    text, options, _ = question_parts(item)
+    return text, options
 
 
 def erase_keys() -> list[str]:
@@ -434,54 +538,6 @@ def active_tab() -> str | None:
     return tab if isinstance(tab, str) else None
 
 
-def _tab_labels() -> dict[str, str]:
-    """탭 id -> ORCA 탭에 보이는 이름 (사용자가 바꾼 이름이 먼저). 채팅 탭은 tabsByWorktree 에 없고 unifiedTabs 에만 있다."""
-    labels: dict[str, str] = {}
-    for session in reversed(_workspace_sessions()):  # 최근 프로필이 이긴다
-        for tabs in (session.get("unifiedTabs") or {}).values():
-            for tab in tabs or []:
-                name = (tab.get("customLabel") or tab.get("label") or "").strip() if isinstance(tab, dict) else ""
-                if name and tab.get("id"):
-                    labels[tab["id"]] = name
-    return labels
-
-
-def chat_sessions(listing: dict, ps: dict) -> list[dict]:
-    """ORCA 채팅 세션 (orca agent list 의 kind "chat"). 요즘 ORCA 세션은 대부분 채팅이라 terminal list 에 없다 (2026-12-06).
-    오너가 연 작업 공간과 봇 홈의 채팅만 넣고, 워커 작업 공간과 워커 채팅은 뺀다 (아래 기준). S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
-    돌려주는 것: [{"handle": "chat:<세션 id>", "tab", "worktreeId", "path", "title", "agent": worktree ps 의 항목 또는 None,
-    "state": agent list 의 상태, "updatedAt", "bot": 봇 홈 채팅이면 봇 이름}]"""
-    agents, paths, bots = {}, {}, {}
-    for wt in ps.get("worktrees", []):
-        # 봇·/orchestration 이 워커에게 만들어 준 작업 공간(new-child worktree)은 creatorProvenance 가 {"kind": "host"} 이고
-        # 오너가 ORCA 에 넣은 프로젝트는 비어 있다 (2026-12-06 worktree ps 로 확인). 봇 홈 폴더도 host 지만
-        # 오너가 봇 Home 과 그 봇의 채팅으로 일하므로 남긴다
-        if wt.get("creatorProvenance") and not wt.get("botHome"):
-            continue
-        paths[wt.get("worktreeId")] = wt.get("path") or ""
-        if wt.get("botHome") and wt.get("bot"):
-            bots[wt.get("worktreeId")] = wt["bot"]
-        for agent in wt.get("agents", []):
-            agents[agent.get("paneKey")] = agent
-    found = []
-    for chat in listing.get("agents", []):
-        pane, sid = chat.get("paneKey") or "", chat.get("orcaSessionId")
-        if chat.get("kind") != "chat" or not sid or ":" not in pane:
-            continue
-        if chat.get("worktreeId") not in paths:
-            continue
-        agent = agents.get(pane)
-        # 오너 프로젝트에 띄운 워커(structworker, --worktree current)도 뺀다 (터미널과 같은 기준)
-        if agent and (agent.get("parentPaneKey") or (agent.get("prompt") or "").startswith(WORKER_PROMPT)):
-            continue
-        path = paths[chat.get("worktreeId")]
-        found.append({"handle": CHAT_PREFIX + sid, "tab": pane.split(":")[0], "worktreeId": chat.get("worktreeId") or "",
-                      "path": path, "title": chat.get("title") or "", "agent": agent,
-                      "bot": bots.get(chat.get("worktreeId")),
-                      "state": chat.get("state"), "updatedAt": chat.get("updatedAt")})
-    return found
-
-
 def _custom_titles() -> dict[str, str]:
     """탭 id -> 사용자가 붙인 탭 이름 (ORCA 에서 탭 이름 바꾸기). 못 읽으면 빈 dict.
     terminal list 의 title 은 Claude 가 붙인 자동 제목이라, 이 이름이 있으면 이것을 쓴다.
@@ -597,12 +653,30 @@ class Orca:
         self.enabled = cfg.get("enabled", True)
         # 커서 자리로 갈 받아쓰기가 남아 있으면 True (main.py 가 assistant 것을 넣는다). 그동안은 ORCA 를 앞으로 띄우지 않는다
         self.keep_focus = lambda: False
+        # 봇이 다른 PC 의 ORCA 에 있으면 그 환경 이름 (orca environment list, 예: "mac"). 봇·대화·결정 명령에만 붙인다
+        self.env: str | None = cfg.get("environment") or None
+        self.bots_error = ""  # 봇을 못 읽은 이유
         self.cli: str | None = None
         self.handles: dict[str, str] = {}  # 기기에 보낸 짧은 id -> orca 터미널 handle
         self.tabs: dict[str, str] = {}  # 터미널 handle -> ORCA 탭 id (화면에 보이는지 볼 때)
-        self.places: dict[str, str] = {}  # 채팅 handle -> 작업 폴더 id (그 탭을 띄울 때)
         self.workdirs: list[str] = []
         self.state: dict | None = None
+        self.bots: list[dict] = []
+        self.bots_at = 0.0
+        self.bot_chat_at = 0.0
+        self.chat_bot: str | None = None  # 기기에서 고른 봇 줄 id. 그 봇의 대화를 보낸다
+        self.quick_chat: dict | None = None  # 고른 즉시 보낸 chat. 읽기 스레드가 그 봇의 chat 을 만들 때까지 쓴다
+        self.open_at: float | None = None  # 봇 고르기를 받은 때. 그 봇의 chat 을 처음 보낼 때 걸린 시간을 기록에 남긴다
+        self.dictate_item: tuple[str, int, float, str] | None = None  # (봇 handle, 항목 번호, 누른 때, 어디서: "기기"|"PC 창")
+        self.result: dict | None = None  # 마지막 결정 답의 결과 (pending 이 "r" 로 보낸다)
+        self.result_seq = 0
+        # 기기에서 답한 질문 (봇 id, 항목 번호, 질문 eventId). 봇이 답을 처리해 ORCA 항목을 바꿀 때까지 10초 넘게 걸려
+        # 그동안 "결정 대기"가 남았다 (2026-11-27 실물). 같은 질문인 동안만 빼고, 새 질문(eventId 가 다름)은 센다
+        self.answered: set[tuple[str, int, str | None]] = set()
+        # 결정 답은 기기와 PC 창 두 곳에서 올 수 있다. 같은 질문에는 답 하나만 보낸다: 보내는 중(sending)이거나 답한(answered) 질문은 거절
+        self.answer_lock = threading.Lock()
+        self.sending: set[tuple[str, int, str | None]] = set()
+        self.answer_log: list[dict] = []  # 최근 결정 답의 결과 (PC 창 "보낸 답"). 기기에서 답한 것도 남아 양쪽에서 보인다
         self.sent: dict | None = None
         self.pending_toast: str | None = None
         self.buttons = popbuttons.PopButtons()
@@ -622,6 +696,8 @@ class Orca:
             threading.Thread(target=self._watch_tab, daemon=True).start()
 
     def _run(self, *args: str, timeout: float = 30) -> dict | None:
+        if self.env and args and args[0] in ("bot", "agent", "orchestration"):
+            args = (*args, "--environment", self.env)
         # 보낸 입력은 응답을 잃어도 다시 보내지 않는다 (중복 입력 방지).
         request = _rpc_request(args)
         # Mac 은 2초마다 하는 상태 읽기만 직접 묻는다 (CLI 는 한 번에 코어를 0.2초쯤 쓴다). 입력은 CLI 로 보낸다
@@ -650,6 +726,8 @@ class Orca:
         while True:
             try:
                 self.state = self._read()
+                if self.chat_bot:  # 고른 봇의 새 대화는 전송 루프의 0.5초를 기다리지 않고 보낸다
+                    self.tab_moved.set()
             except Exception as e:  # 읽기 실패로 도우미가 멈추지 않게 한다
                 print(f"[orca] 상태 읽기 실패: {e}")
             self._wake.wait(POLL_SECONDS if self.state and self.state.get("ok") else OFF_POLL_SECONDS)
@@ -667,17 +745,14 @@ class Orca:
     def _read(self) -> dict:
         ps = self._run("worktree", "ps")
         terms = self._run("terminal", "list")
-        listing = self._run("agent", "list")
-        # 하나라도 못 읽으면 목록을 비우지 않고 못 읽었다고 보낸다 (기기: "PC에서 ORCA를 찾지 못함")
-        if ps is None or terms is None or listing is None:
+        if ps is None or terms is None:
             return {"ok": False, "list": []}
         agents, wt_active = {}, {}
         for wt in ps.get("worktrees", []):
             wt_active[wt.get("worktreeId")] = wt.get("lastActivityAt")
             for agent in wt.get("agents", []):
                 agents[agent.get("paneKey")] = agent
-        chats = chat_sessions(listing, ps)
-        rows, handles, tabs, places = [], {}, {}, {}
+        rows, handles, tabs = [], {}, {}
         order_keys = []  # (작업 폴더 id, 탭 id, 짧은 id). terminal list 순서
         custom = _custom_titles()
         active = active_tab()
@@ -703,30 +778,11 @@ class Orca:
                 continue
             path = term.get("worktreePath") or ""
             # 사용자가 탭에 붙인 이름이 있으면 그것, 없으면 Claude 가 붙인 자동 제목
-            title = TERMINAL_MARK + (custom.get(tab) or _short_title(term.get("title")))
+            title = custom.get(tab) or _short_title(term.get("title"))
             rows.append(_row(short, title, path, state, agent))
             handles[short] = handle
             tabs[handle] = tab
             order_keys.append((term.get("worktreeId") or path, tab, short))
-        labels = _tab_labels() if any(c["handle"] not in self.hidden for c in chats) else {}
-        for chat in chats:
-            handle, tab = chat["handle"], chat["tab"]
-            short = "c" + handle.removeprefix(CHAT_PREFIX)[:7]  # 터미널 id 처럼 8자 (기기는 id 를 이스케이프 없이 넣는다)
-            if handle in self.hidden:
-                continue
-            state = _agent_state(chat["agent"], chat["state"] or "idle")
-            last = chat["updatedAt"] or wt_active.get(chat["worktreeId"])
-            if (isinstance(last, (int, float)) and last < idle_before and state not in ("permission", "working")
-                    and not (active and tab == active)):
-                continue
-            title = labels.get(tab) or _short_title(chat["title"])
-            if chat["bot"]:
-                title = f"{chat['bot']} · {title}"  # 봇 채팅은 "IOT · Home" 처럼
-            rows.append(_row(short, title, chat["path"], state, chat["agent"]))
-            handles[short] = handle
-            tabs[handle] = tab
-            places[handle] = chat["worktreeId"]
-            order_keys.append((chat["worktreeId"] or chat["path"], tab, short))
         # ORCA 화면에 떠 있는 순서대로: 사이드바의 프로젝트 순서, 그 안에서 탭 순서.
         # (상태로 정렬하면 상태가 바뀔 때마다 버튼 자리가 바뀌어 헷갈린다) 모르는 것은 terminal list 순서대로 뒤에
         repo_order, tab_order = _screen_order()
@@ -737,18 +793,292 @@ class Orca:
                         tab_order.get(tab, len(tab_order)), i)
                 for i, (wt, tab, short) in enumerate(order_keys)}
         rows.sort(key=lambda r: rank[r["id"]])
-        live = {t["handle"] for t in terms.get("terminals", [])} | {c["handle"] for c in chats}
-        if self.hidden - live:  # 닫힌 터미널은 숨긴 목록에서도 지운다
+        live = {t["handle"] for t in terms.get("terminals", [])} | self._add_bots(rows, handles)
+        if self.hidden - live:  # 닫힌 터미널과 지운 봇은 숨긴 목록에서도 지운다
             self.hidden &= live
             self._save_hidden()
         self.handles = handles
         self.tabs = tabs
-        self.places = places
-        self.workdirs = sorted({t.get("worktreePath") for t in terms.get("terminals", []) if t.get("worktreePath")}
-                               | {c["path"] for c in chats if c["path"]})
+        self.workdirs = sorted({t.get("worktreePath") for t in terms.get("terminals", []) if t.get("worktreePath")})
         rows = rows[:MAX_SESSIONS]
         shown = next((r["id"] for r in rows if active and tabs.get(handles[r["id"]]) == active), "")
-        return {"ok": True, "list": rows, "a": shown}
+        state = {"ok": True, "list": rows, "a": shown}
+        chat = self._chat(handles)
+        if chat:
+            state["chat"] = chat
+        return state
+
+    def _chat(self, handles: dict) -> dict | None:
+        handle = handles.get(self.chat_bot or "")
+        bot = next((b for b in self.bots if handle == "bot:" + b["name"]), None)
+        if not bot or not bot.get("home"):
+            return None
+        got = self._run("agent", "read", bot["home"], "--limit", "100")
+        if got is None:  # 못 읽으면 기기에 있던 글은 그대로 두되 결정 항목은 지금 것으로 (답한 결정이 남지 않게)
+            old = (self.state or {}).get("chat") or {}
+            messages = old.get("m", []) if old.get("id") == self.chat_bot else bot.get("m", [])
+            return {"id": self.chat_bot, "m": messages, "items": self._bot_items(bot), **self._more_items(bot)}
+        return {"id": self.chat_bot, "m": chat_messages(got.get("entries", [])), "items": self._bot_items(bot), **self._more_items(bot)}
+
+    @staticmethod
+    def _bot_items(bot: dict) -> list[dict]:
+        """10초마다 읽어 둔 Needs you 항목을 기기 결정 창 모양으로 (CLI 를 부르지 않는다)"""
+        items = []
+        for item in (bot.get("items") or [])[:MAX_ITEMS]:
+            q, options, recommended = question_parts(item)
+            if isinstance(item.get("number"), int):
+                # 기기 결정 창: 제목(t)과 짧은 맥락(g, ORCA 의 question.gist)을 질문 위에 보인다
+                question = item.get("question") if isinstance(item.get("question"), dict) else {}
+                gist = question.get("gist")
+                many = next((question[k] for k in ("decisions", "questions") if isinstance(question.get(k), list)), [])
+                row = {"n": item["number"], "q": _cut(q, 280), "o": [_cut(o, OPTION_BYTES) for o in options[:MAX_OPTIONS]],
+                       "t": _cut((item.get("title") or "").strip(), 90),
+                       "g": _cut(gist.replace("**", "").strip(), 190) if isinstance(gist, str) else ""}
+                detail = question.get("text")
+                if isinstance(detail, str) and detail.strip() and detail.strip() != q:
+                    row["x"] = _cut_more(detail.replace("**", "").replace("`", "").strip(), DETAIL_BYTES)
+                # 작은 화면이라 자른 것의 수: 기기가 "선택지 N개 더", "질문 N개 더" 로 알린다
+                if len(options) > MAX_OPTIONS:
+                    row["xo"] = len(options) - MAX_OPTIONS
+                rec = [i for i in recommended if i < MAX_OPTIONS]  # ORCA 의 추천 선택지 (replies[].recommended)
+                if rec:
+                    row["rec"] = rec
+                if len(many) > 1:
+                    row["xq"] = len(many) - 1
+                items.append(row)
+        return items
+
+    @staticmethod
+    def _more_items(bot: dict) -> dict:
+        """기기에 보내지 못한 결정 항목 수 (기기 "결정 N건 더")"""
+        more = len(bot.get("items") or []) - MAX_ITEMS
+        return {"xi": more} if more > 0 else {}
+
+    def _quick_chat(self, short: str, handle: str) -> None:
+        """봇을 고른 즉시 보낼 chat: 읽어 둔 결정 항목과 대화 (전에 보낸 것, 없으면 10초마다 미리 읽어 둔 것). agent read(0.2초)와 목록 다시 읽기(0.4초~1.8초),
+        전송 루프 대기(0.5초)를 기다리지 않게 한다. 새 대화는 다음 읽기가 채운다 (2026-11-27 실측: 0.5~1.0초 → 아래 문서)."""
+        bot = next((b for b in self.bots if handle == "bot:" + b["name"]), None)
+        if not bot:
+            return
+        old = (self.state or {}).get("chat") or {}
+        messages, items = old.get("m", []) if old.get("id") == short else bot.get("m", []), self._bot_items(bot)
+        if not messages and not items:
+            return  # 보낼 것이 없다: 빈 대화("아직 대화가 없습니다")를 잠깐 보이지 않게 기기의 "불러오는 중"에 맡긴다
+        self.quick_chat = {"id": short, "m": messages, "items": items, **self._more_items(bot)}
+        self.tab_moved.set()  # main.py 전송 루프를 바로 깨운다
+
+    def set_dictate_item(self, short, number, where: str = "기기") -> bool:
+        """결정 창의 받아쓰기를 눌렀다 (number 0 이면 지운다). 기기는 지금 기기에 보낸 항목, PC 창은 지금 그 봇의 항목일 때만 받는다."""
+        handle = self.handles.get(short) if isinstance(short, str) else None
+        if where == "기기":
+            chat = (self.state or {}).get("chat") or {}
+            known = chat.get("id") == short and any(i["n"] == number for i in chat.get("items", []))
+        else:
+            known = self._pc_item(short, number) is not None
+        if handle and handle.startswith("bot:") and isinstance(number, int) and number > 0 and known:
+            self.dictate_item = (handle, number, time.monotonic(), where)
+            return True
+        if number:
+            print(f"[orca] 모르는 결정 받아쓰기: {short} {number}")
+        self.dictate_item = None
+        return False
+
+    def _pc_item(self, short, number) -> dict | None:
+        """PC 창이 보고 답한 결정 항목 (그 봇의 지금 항목, 기기 결정 창과 같은 모양)"""
+        bot = next((b for b in self.bots if isinstance(short, str) and short == "bot_" + b["id"][:8]), None)
+        return next((i for i in self._bot_items(bot) if i["n"] == number), None) if bot and bot.get("items") else None
+
+    def answer_item(self, short, number, opt) -> None:
+        """기기 봇 화면의 결정 버튼. 지금 기기에 보낸 항목과 선택지일 때만 봇에 전한다 (늦은 화면으로 엉뚱한 답을 보내지 않게)."""
+        chat = (self.state or {}).get("chat") or {}
+        handle = self.handles.get(short) if isinstance(short, str) else None
+        item = next((i for i in chat.get("items", []) if i["n"] == number), None) if chat.get("id") == short else None
+        if not handle or not handle.startswith("bot:") or not item or not isinstance(opt, int) or not 0 <= opt < len(item["o"]):
+            print(f"[orca] 모르는 결정 답: {short} {number} {opt}")
+            self.pending_toast = "결정이 바뀌었습니다\n다시 골라 주세요"
+            self._result(short, number, False, "결정이 바뀌었습니다")
+            return
+        ok, why = self._send_choice(short, handle, number, item, opt, "기기")
+        self.pending_toast = f"보냈습니다: {item['o'][opt]}" if ok else why
+
+    def _claim(self, handle: str, number: int) -> tuple[tuple | None, str]:
+        """같은 결정 질문에 답 하나만: 보낼 수 있으면 그 질문 key 를 보내는 중으로 잡는다. 못 보내면 (None, 이유)."""
+        bot = next((b for b in self.bots if handle == "bot:" + b["name"]), None)
+        raw = next((i for i in (bot or {}).get("items") or [] if i.get("number") == number), None)
+        if not raw:
+            return None, "이미 답했거나 바뀐 결정입니다"
+        key = (bot["id"], *self._question_key(raw))
+        with self.answer_lock:
+            if key in self.answered:
+                return None, "이미 답한 결정입니다"
+            if key in self.sending:
+                return None, "다른 곳에서 답을 보내는 중입니다"
+            self.sending.add(key)
+        # 다른 PC 의 도우미도 같은 봇에 답할 수 있다 (Mac 과 Windows). 서로의 sending 은 모르므로, 보내기 직전에 봇 홈 채팅에서
+        # 같은 질문 표식([q:eventId])이 붙은 우리 답을 찾는다. shortcut: 두 PC 가 1초 안쪽으로 함께 누르면 둘 다 갈 수 있다
+        if self._answered_in_chat(bot, key[2]):
+            with self.answer_lock:
+                self.sending.discard(key)
+                self.answered.add(key)
+                self._mark_answered(handle, number)
+            return None, "다른 PC 에서 이미 답한 결정입니다"
+        return key, ""
+
+    def _answered_in_chat(self, bot: dict, event: str | None) -> bool:
+        if not event or not bot.get("home"):
+            return False
+        got = self._run("agent", "read", bot["home"], "--limit", "40")
+        return event in answered_marks((got or {}).get("entries", []))
+
+    def _release(self, key: tuple, handle: str, number: int, ok: bool) -> None:
+        with self.answer_lock:
+            self.sending.discard(key)
+            if ok:
+                self._mark_answered(handle, number)
+        # 봇 전체를 다시 읽지 않는다 (봇마다 CLI 를 불러 몇 초 걸린다). 답한 질문은 answered 로 빠져 있고 다음 정기 읽기(10초)가 맞춘다.
+        # 바로 다음 _read 가 줄인 항목으로 기기 결정 창을 다시 보낸다 (_log_answer 가 깨운다)
+
+    def _send_choice(self, short, handle, number, item, opt, where: str) -> tuple[bool, str]:
+        choice = item["o"][opt]
+        key, why = self._claim(handle, number)
+        if key:
+            ok = self._run("orchestration", "send", "--from", BOT_SENDER, "--to", handle, "--item", str(number),
+                           "--type", "handoff", "--subject", f"결정 {number}: {choice}"[:60],
+                           "--body", f"오너가 S3 {where}에서 항목 {number} \"{item['q']}\" 에 \"{choice}\" 를 골랐습니다.{_mark(key)}") is not None
+            self._release(key, handle, number, ok)
+            why = "" if ok else "봇에 보내지 못했습니다"
+            print(f"[orca] {handle} 항목 {number} 에 {choice} {'보냈습니다' if ok else '보내지 못했습니다'} ({where})")
+        else:
+            ok = False
+            print(f"[orca] {handle} 항목 {number} 답을 거절했습니다: {why} ({where})")
+        self._log_answer(short, number, choice, ok, why, where)
+        return ok, why
+
+    def _log_answer(self, short, number, choice: str, ok: bool, why: str, where: str) -> None:
+        """결정 답의 결과: PC 창의 "보낸 답"에 남기고, 기기에서 보낸 것이면 기기에도 알린다 (기기는 받을 때까지 "보내는 중")."""
+        bot = next((b for b in self.bots if isinstance(short, str) and short == "bot_" + b["id"][:8]), None)
+        self.answer_log = [*self.answer_log, {"id": short if isinstance(short, str) else "", "bot": bot["name"] if bot else "",
+                                              "n": number if isinstance(number, int) else 0, "a": choice[:90], "ok": ok,
+                                              "e": why[:60], "from": where, "at": time.strftime("%H:%M:%S")}][-ANSWER_LOG:]
+        if where == "기기":
+            self._result(short, number, ok, why)
+        else:
+            self._wake.set()  # 기기에 보낸 결정 목록에서도 바로 빠지게
+
+    def _result(self, short, number, ok: bool, why: str = "") -> None:
+        """기기에 결정 답의 결과를 알린다. 기기는 받기 전까지 그 항목을 보내는 중으로 둔다."""
+        self.result_seq += 1
+        self.result = {"id": short if isinstance(short, str) else "", "n": number if isinstance(number, int) else 0,
+                       "ok": ok, "k": self.result_seq, "e": why[:60]}
+        self._wake.set()
+
+    def dictation_failed(self, handle: str) -> None:
+        """결정 받아쓰기에서 글을 얻지 못했다: 기기의 "보내는 중"을 실패로 바꾼다."""
+        item = self.dictate_item
+        if not item or item[0] != handle:
+            return
+        self.dictate_item = None
+        short = next((s for s, h in self.handles.items() if h == handle), "")
+        self._log_answer(short, item[1], "(받아쓰기)", False, "알아듣지 못했습니다", item[3])
+
+    @staticmethod
+    def _question_key(item: dict) -> tuple[int, str | None]:
+        q = item.get("question")
+        return item.get("number"), q.get("eventId") if isinstance(q, dict) else None
+
+    def _mark_answered(self, handle: str, number: int) -> None:
+        """기기에서 답했다: 그 질문을 바로 결정 수에서 뺀다 (봇이 처리할 때까지 기다리지 않는다)"""
+        bot = next((b for b in self.bots if handle == "bot:" + b["name"]), None)
+        if not bot or bot.get("items") is None:
+            return
+        for item in bot["items"]:
+            if item.get("number") == number:
+                self.answered.add((bot["id"], *self._question_key(item)))
+        bot["items"] = [i for i in bot["items"] if i.get("number") != number]
+        bot["need"] = len(bot["items"])
+
+    def _read_bots(self) -> None:
+        got = self._run("bot", "list")
+        if got is None:  # 봇 명령이 없는 옛 ORCA 면 봇 없이 간다
+            if self.env and not self.bots_error:
+                print(f"[orca] {self.env} ORCA 에 닿지 않아 봇을 숨깁니다")
+            # 다른 PC 가 꺼졌으면 옛 결정에 답하지 않게 결정을 숨기고 이유를 보인다
+            self.bots_error = f"{self.env} ORCA 에 닿지 않습니다 ({self.env} 이 꺼졌거나 잠들었습니다)" if self.env else ""
+            self.bots = []
+            return
+        self.bots_error = ""
+        bots = [dict(b) for b in got.get("bots", []) if b.get("name") and b.get("id") and not b.get("paused")]
+        before = {b["id"]: b.get("items") for b in self.bots}
+        before_m = {b["id"]: b.get("m", []) for b in self.bots}
+        agents = self._run("agent", "list") or {}
+        chat_state = {a.get("orcaSessionId"): a.get("state") for a in agents.get("agents", [])}
+        for bot in bots:
+            chats = (self._run("bot", "chats", "--bot", bot["name"]) or {}).get("chats", [])
+            states = [chat_state.get(c.get("id")) for c in chats if not c.get("closed")]
+            home = next((chat_state.get(c.get("id")) for c in chats if c.get("home")), None)  # 홈 채팅 상태
+            was = next((b.get("need") for b in self.bots if b["id"] == bot["id"]), None)
+            bot["state"] = "working" if "working" in states else home or "idle"
+            bot["home"] = next((c.get("id") for c in chats if c.get("home")), None)
+            # 모든 봇의 최근 대화를 미리 읽어 둔다: 처음 누른 봇도 agent read 를 기다리지 않고 바로 보인다 (봇마다 약 0.2초)
+            read = self._run("agent", "read", bot["home"], "--limit", "100") if bot["home"] else None
+            bot["m"] = chat_messages(read.get("entries", [])) if read is not None else before_m.get(bot["id"], [])
+            # 다른 PC 의 도우미가 답한 결정(채팅의 [q:eventId])은 봇이 처리하기 전이라도 뺀다 (Mac·Windows 화면이 함께 맞는다)
+            self._read_items(bot, before.get(bot["id"]), was, answered_marks((read or {}).get("entries", [])))
+        self.bots = bots
+
+    def _read_items(self, bot: dict, old_items, was, marks: set[str] = frozenset()) -> None:
+        """봇의 Needs you 항목을 읽어 bot["items"], bot["need"] 에 둔다."""
+        items = self._run("bot", "item", "list", "--bot", bot["name"], "--status", "needs-you")
+        # 한 번 못 읽었다고 결정 0 으로 보내면 다음에 다시 늘어 기기가 새 결정으로 알고 진동한다.
+        # 처음부터 못 읽었으면 None(모름): 그 봇 줄은 보내지 않는다 (새로 생긴 줄은 기기가 알리지 않는다)
+        if items is None:
+            bot["items"] = old_items
+        else:
+            raw = [i for i in items.get("items", []) if isinstance(i, dict) and i.get("question")]  # 답할 질문이 있는 것만
+            keys = {(bot["id"], *self._question_key(i)) for i in raw}
+            with self.answer_lock:
+                self.answered = {a for a in self.answered if a[0] != bot["id"] or a in keys}  # ORCA 가 따라오면 지운다
+                self.answered |= {k for k in keys if k[2] in marks}
+                bot["items"] = [i for i in raw if (bot["id"], *self._question_key(i)) not in self.answered]
+        bot["need"] = len(bot["items"] or [])
+        if was is not None and was != bot["need"]:  # 결정 수가 바뀐 시각 (가짜 "결정 대기"를 기록으로 맞춰 보게)
+            print(f"[orca] {time.strftime('%H:%M:%S')} {bot['name']} 결정 {was} → {bot['need']}")
+
+    def _add_bots(self, rows: list, handles: dict) -> set[str]:
+        """ORCA 봇을 목록 맨 앞에 넣는다 (봇 제어가 세션보다 먼저다, 2026-11-27 오너). 모든 봇의 handle("bot:<이름>")을
+        돌려준다 (숨긴 목록 정리용)."""
+        if time.monotonic() - self.bots_at >= BOT_POLL_SECONDS:
+            self._read_bots()
+            self.bots_at = self.bot_chat_at = time.monotonic()
+        elif time.monotonic() - self.bot_chat_at >= BOT_CHAT_SECONDS:
+            self.bot_chat_at = time.monotonic()
+            for bot in self.bots:  # 일하는 중인 봇만: 곧 새 답이 온다
+                if bot.get("state") == "working" and bot.get("home"):
+                    read = self._run("agent", "read", bot["home"], "--limit", "100")
+                    if read is not None:
+                        bot["m"] = chat_messages(read.get("entries", []))
+            # 기기에서 연 봇은 결정 항목도 자주 읽는다: ORCA 에서 답한 결정이 10초(봇 전체 읽기)를 기다리지 않고 빠진다
+            picked = self.handles.get(self.chat_bot or "")
+            for bot in self.bots:
+                if picked == "bot:" + bot["name"] and bot.get("items") is not None:
+                    self._read_items(bot, bot["items"], bot.get("need"))
+        live, front = set(), []
+        for bot in self.bots:
+            handle = "bot:" + bot["name"]
+            live.add(handle)
+            if handle in self.hidden or bot.get("items", []) is None:  # 숨김, 또는 결정 수를 아직 모른다
+                continue
+            # 기기는 id 를 이스케이프 없이 JSON 에 넣는다 (link.cpp). 이름 대신 uuid 앞자리를 쓴다
+            short = "bot_" + bot["id"][:8]
+            need = bot.get("need", 0)
+            # 결정 기다림은 permission (빨강, 알림). 기기는 봇 줄이면 "결정 대기"로 적는다
+            title = f"{bot['name']} · 결정 {need}" if need else bot["name"]
+            front.append({"id": short, "t": title[:30], "p": "bot", "s": "permission" if need else bot.get("state", "idle"),
+                          "n": need, "d": [i["number"] for i in bot.get("items") or [] if isinstance(i.get("number"), int)][:MAX_DECISION_IDS]})
+            handles[short] = handle
+        front.sort(key=lambda r: r["n"] == 0)  # 결정을 기다리는 봇이 먼저 (그 안에서는 원래 순서)
+        rows[:0] = front
+        return live
 
     def pending(self) -> dict | None:
         """기기로 보낼 것 (바뀌었을 때만). main.py 가 0.5초마다 부른다."""
@@ -761,10 +1091,22 @@ class Orca:
                 selected = next((row["id"] for row in state.get("list", [])
                                  if self.tabs.get(self.handles.get(row["id"])) == tab), "")
                 state = {**state, "a": selected}
+            quick = self.quick_chat
+            if quick and quick["id"] == self.chat_bot and (state.get("chat") or {}).get("id") != self.chat_bot:
+                state = {**state, "chat": quick}
+        if state is not None and self.result:
+            state = {**state, "r": self.result}
         if state is None or state == self.sent:
             return None
+        chat = state.get("chat") or {}
+        if self.open_at and chat.get("id") == self.chat_bot and chat != (self.sent or {}).get("chat"):
+            size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode())  # 기기로 가는 한 줄 크기 (usb.py 와 같은 꼴)
+            print(f"[orca] 봇 대화 보냄: 받은 뒤 {(time.monotonic() - self.open_at) * 1000:.0f} ms, {size} 바이트, "
+                  f"말풍선 {len(chat.get('m', []))}, 결정 {len(chat.get('items', []))}")
+            self.open_at = None
         self.sent = state
         return state
+
 
     def resend(self) -> None:
         """기기가 새로 연결됐을 때: 다음 pending() 에 다시 보낸다."""
@@ -814,6 +1156,13 @@ class Orca:
         세션 팝업을 눌렀을 때: {"orca": "send", "id": 짧은 id, "key": "tab" | "enter" | "tab_enter" | "skill:" 스킬 | 키워드 이름}.
         팝업 버튼 수정·위치 조정은 세션과 상관없어 id 가 없다."""
         if "ask" in event:
+            return
+        if event.get("bot") == "dictate_item":
+            self.set_dictate_item(event.get("id"), event.get("item"))
+            return
+        if event.get("bot") == "answer":
+            threading.Thread(target=self.answer_item, args=(event.get("id"), event.get("item"), event.get("opt")),
+                             daemon=True).start()
             return
         if event.get("orca") == "edit":
             self.edit_button(event.get("key"))
@@ -872,18 +1221,19 @@ class Orca:
             self.pending_toast = "ORCA 세션을 찾지 못했습니다\n목록을 새로 읽습니다"
             self._wake.set()
             return None
+        self.chat_bot = short if handle.startswith("bot:") else None
+        self.open_at = time.monotonic() if self.chat_bot else None
+        if handle.startswith("bot:"):
+            # 대화를 바로 읽어 보낸다. 대화는 기기(와 미러 창)에 보이므로 ORCA 를 앞으로 띄우지 않는다 (미러 창을 가린다)
+            self._quick_chat(short, handle)
+            self._wake.set()
+            return handle
         self._show(handle)
         return handle
 
     def _show(self, handle: str) -> None:
         """그 세션 탭으로 바꾸고 ORCA 를 앞으로 띄운다."""
-        if handle.startswith(CHAT_PREFIX):
-            # 채팅 탭을 띄우는 CLI 명령은 없다. ORCA 앱 안의 탭 띄우기(terminal.reveal)는 채팅 탭도 받는다 (이 PC 에서만)
-            status, result = _pipe_call("terminal.reveal", {"worktreeId": self.places.get(handle, ""),
-                                                            "tabId": self.tabs.get(handle, "")}, 10)
-            if status != "answered" or not result:
-                print(f"[orca] {self._title(handle)} 로 바꾸지 못했습니다")
-        elif self._run("terminal", "switch", "--terminal", handle) is None:
+        if self._run("terminal", "switch", "--terminal", handle) is None:
             print(f"[orca] {self._title(handle)} 로 바꾸지 못했습니다")
         if sys.platform == "darwin":
             subprocess.run(["open", "-b", BUNDLE_ID], capture_output=True, timeout=10)
@@ -932,8 +1282,8 @@ class Orca:
             self.pending_toast = "ORCA 세션을 찾지 못했습니다\n목록을 새로 읽습니다"
             self._wake.set()
             return
-        if handle.startswith(CHAT_PREFIX):
-            self._send_chat_key(handle, shown, text, enter)
+        if handle.startswith("bot:"):
+            self.pending_toast = "봇에는 키를 보내지 않습니다\n세션을 눌러 받아쓰기하세요"
             return
         ok = True
         if text is None:
@@ -958,6 +1308,10 @@ class Orca:
             self.pending_toast = "PC 도우미가 모르는 답입니다\n도우미를 새로 깔아 주세요"
             return
         shown, text, enter, states = REPLIES[name]
+        if (self.handles.get(short) or "").startswith("bot:"):
+            # 봇 결정의 선택지는 allow/deny 가 아니다. 결정은 봇 화면의 결정 창에서 고른다
+            self.pending_toast = "봇에는 빠른 답을 보내지 않습니다\n봇을 눌러 결정 창에서 답하세요"
+            return
         self.state = self._read()
         row = next((r for r in self.state["list"] if r["id"] == short), None)
         handle = self.handles.get(short)
@@ -968,9 +1322,6 @@ class Orca:
             print(f"[orca] {short} 는 지금 {row['s']} 라 {shown} 을 보내지 않았습니다")
             self.pending_toast = f"{row['t']}\n상태가 바뀌어 {shown}을 보내지 않았습니다"
             return
-        if handle.startswith(CHAT_PREFIX):
-            self._send_chat_key(handle, shown, text, enter)
-            return
         ok = self._run("terminal", "send", "--terminal", handle, "--text", text) is not None
         if ok and enter:
             ok = self._run("terminal", "send", "--terminal", handle, "--enter") is not None
@@ -979,25 +1330,6 @@ class Orca:
         if ok:
             self._show_if_mirror(handle)
         self._wake.set()  # 상태가 곧 바뀐다
-
-    def _chat_send(self, handle: str, text: str) -> bool:
-        """채팅 세션에 글을 보낸다. 채팅은 입력칸에 넣어 두는 길이 없어 바로 보내진다 (orca agent send).
-        응답을 잃어도 다시 보내지 않는다 (_run 은 CLI 를 한 번만 부른다)."""
-        return self._run("agent", "send", handle.removeprefix(CHAT_PREFIX), text) is not None
-
-    def _send_chat_key(self, handle: str, shown: str, text: str | None, enter: bool) -> None:
-        """채팅 세션의 팝업 버튼: 글 + Enter 인 것(키워드, /resume, 계속)만 메시지로 보낸다.
-        Tab·Esc·지우기와 Enter 없는 글(스킬)은 터미널 입력칸에만 맞아 보내지 않는다."""
-        if not enter or not text or not text.strip():
-            print(f"[orca] 채팅 세션이라 {shown} 을 보내지 않았습니다")
-            self.pending_toast = f"채팅 세션에는\n{shown}을 보낼 수 없습니다"
-            return
-        ok = self._chat_send(handle, text.strip())
-        print(f"[orca] {self._title(handle)} 에 {shown} {'보냈습니다' if ok else '보내지 못했습니다'}")
-        self.pending_toast = f"보냈습니다: {shown}" if ok else f"ORCA 세션에 {shown}\n보내지 못했습니다"
-        if ok:
-            self._show_if_mirror(handle)
-        self._wake.set()
 
     def _tab_title(self, tab: str | None) -> str:
         handle = next((h for h, t in self.tabs.items() if t == tab), None)
@@ -1023,12 +1355,32 @@ class Orca:
         """세션 터미널에 글을 넣는다 (Enter 없이). 잘 되면 None, 안 되면 이유.
         넣기 직전에 ORCA 화면에 그 세션이 보이는지 확인한다. 받아 적는 동안 다른 세션(에이전트)이 자기 세션을
         앞으로 띄우면 글이 그쪽으로 넘어간 적이 있어, 다르면 넣지 않고 글을 클립보드에 남긴다."""
-        if handle.startswith(CHAT_PREFIX):
-            # 채팅은 세션 id 로 보내 화면에 보이는 탭과 상관없이 그 채팅에만 간다 (보이는지 볼 필요가 없다)
-            if not self._chat_send(handle, text):
-                return "ORCA 채팅에 보내지 못했습니다"
-            print(f"[orca] {self._title(handle)} 에 받아 적은 글을 보냈습니다")
-            self._wake.set()
+        if handle.startswith("bot:"):
+            text = text.strip()
+            item, self.dictate_item = self.dictate_item, None
+            if item and item[0] == handle and time.monotonic() - item[2] < DICTATE_ITEM_S:
+                # 결정 창의 받아쓰기: 선택지 답과 같은 경로로, 받아 적은 글임을 알 수 있게
+                body = f"결정 {item[1]}: {text}"
+                short = next((s for s, h in self.handles.items() if h == handle), "")
+                key, why = self._claim(handle, item[1])
+                if not key:
+                    self._log_answer(short, item[1], text, False, why, item[3])
+                    return why
+                ok = self._run("orchestration", "send", "--from", BOT_SENDER, "--to", handle, "--item", str(item[1]),
+                               "--type", "handoff", "--subject", body[:60],
+                               "--body", f"오너가 S3 {item[3]}에서 항목 {item[1]} 에 받아쓰기로 답했습니다.\n{body}{_mark(key)}") is not None
+                self._release(key, handle, item[1], ok)
+                self._log_answer(short, item[1], text, ok, "" if ok else "봇에 보내지 못했습니다", item[3])
+                if not ok:
+                    return "ORCA 봇에 결정을 보내지 못했습니다"
+                print(f"[orca] {handle} 항목 {item[1]} 에 받아 적은 답을 보냈습니다 ({item[3]})")
+                return None
+            # 도우미는 ORCA 터미널 밖이라 --from 이 없으면 no_active_sender_terminal 로 거절된다
+            if self._run("orchestration", "send", "--from", BOT_SENDER, "--to", handle, "--type", "handoff",
+                         "--subject", text[:40], "--body", text) is None:
+                return "ORCA 봇에 보내지 못했습니다"
+            print(f"[orca] {self._title(handle)} 봇에 받아 적은 글을 보냈습니다")
+            self._wake.set()  # 보낸 말이 대화에 바로 보이게
             return None
         ok, active = self.showing(handle)
         if not ok:

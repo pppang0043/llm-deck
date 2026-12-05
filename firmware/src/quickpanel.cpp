@@ -298,9 +298,18 @@ lv_obj_t *quickpanel_status_before(lv_obj_t *right) {
   return p->status;
 }
 
-void quickpanel_notify(const char *text) {
+void quickpanel_resolve(const char *tag) {
+  if (!inbox || !tag || !*tag) return;
+  bool shown = strncmp(inbox->latest_tag(), tag, strlen(tag)) == 0;  // 떠 있는 팝업이 그 알림이다
+  if (!inbox->remove(tag)) return;
+  refresh_counts();
+  if (shown) hide_banners(nullptr);
+  for (QuickPanel &p : panels) if (p.open) open_panel(p);  // 보던 목록에서도 뺀다
+}
+
+void quickpanel_notify(const char *text, const char *tag) {
   if (!inbox || !text || !*text) return;
-  inbox->push(text);
+  inbox->push(text, tag);
   refresh_counts();
   display_poke();
   ui_log_alert(text);  // 읽음 처리한 뒤에도 설정 > 알림 기록에서 다시 볼 수 있게

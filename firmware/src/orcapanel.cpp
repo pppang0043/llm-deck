@@ -14,6 +14,7 @@
 #include "quickpanel.h"
 #include "mirror.h"
 #include "orca_pop.h"
+#include "orcabot.h"
 #include "settings.h"
 #include "usb_drive.h"
 
@@ -86,7 +87,8 @@ static lv_obj_t *pop_rows[POP_ROWS];  // 줄마다 따로 옆으로 밀린다
 static lv_obj_t *pop_dictate;  // 녹음 버튼 (받아쓰는 중이면 빨갛게, 글자가 바뀐다)
 static int pop_count = 0;
 static bool pop_open = false;
-static int area_w, area_h;  // 마지막 배치 (팝업 자리를 정한다)
+static int area_x, area_y, area_w, area_h;  // 마지막 배치 (팝업 자리를 정한다)
+static bool tabs_placed;  // 세션 쪽을 봇 탭 줄 아래에 놓았다
 static void set_pop(bool open);
 // 팝업 버튼 표 (내부 RAM 을 아끼려고 PSRAM 에 둔다). 버튼의 user_data 가 pop_tab 안을 가리키므로 버튼을 먼저 지우고 바꾼다
 static PopTable *pop_tab, *pop_next;
@@ -124,6 +126,7 @@ static bool long_pressed = false;  // 길게 누른 뒤 손을 떼면 오는 CLI
 static lv_obj_t *ask_strip, *ask_strip_lbl;
 static void close_qr();
 static void place_qr();
+static void close_pop();
 
 // 작업 상태는 버튼 색으로 (orca.py 의 s)
 struct StateLook {
@@ -167,8 +170,8 @@ static bool is_waiting(const char *state) {
   return strcmp(state, "waiting") == 0 || strcmp(state, "awaiting-input") == 0 || strcmp(state, "done") == 0;
 }
 
-// 받아쓰기: 그 세션에 받아 적기 시작, 받아쓰는 중이면 끝내고 넣는다 (세션 버튼을 다시 누르기)
-static void dictate(const char *id) {
+// 받아쓰기: 그 세션(또는 봇)에 받아 적기 시작, 받아쓰는 중이면 끝내고 넣는다 (세션 버튼을 다시 누르기)
+void orcapanel_dictate(const char *id) {
   if (askpanel_dictating()) {
     if (strcmp(askpanel_dictate_target(), id) == 0) {
       askpanel_release();
@@ -240,7 +243,7 @@ static void btn_event(lv_event_t *e) {
     }
     return;
   }
-  dictate(s.id);
+  orcapanel_dictate(s.id);
 }
 
 // 길게 누르면 빠른 답 창 (누르기는 그대로: 띄우기, 받아쓰기)
@@ -406,11 +409,22 @@ static void lay_out_pages() {
 
 void orcapanel_refresh() {
   if (!panel) return;
+  // 봇 탭을 보고 있으면 세션 쪽은 숨긴다 (팝업·빠른 답 창도 닫는다). 봇 쪽은 orcabot.cpp 가 그린다
+  bool bot_tab = orcabot_tab_shown();
+  if (bot_tab) {
+    if (pop_open) close_pop();
+    close_qr();
+    lv_obj_add_flag(pager, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(pager, LV_OBJ_FLAG_HIDDEN);
+  }
   const char *problem = !link_pc_connected() ? "PC 연결 없음"
                         : !received    ? "PC에서 읽는 중..."
                         : !orca_ok     ? "PC에서 ORCA를 찾지 못함"
                         : count == 0   ? "ORCA에 열린 세션이 없습니다"
                                        : nullptr;
+  if (problem && bot_tab && link_pc_connected() && orca_ok) problem = nullptr;  // 세션이 없어도 봇은 보인다
+  orcabot_show(panel_visible && !problem);  // PC 가 끊기면 봇 쪽도 숨기고 이유를 보인다
   if (problem) {
     lv_label_set_text(state_lbl, problem);
     lv_obj_clear_flag(state_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -1680,7 +1694,10 @@ void orcapanel_set(JsonObjectConst orca) {
   snprintf(pc_shown_id, sizeof(pc_shown_id), "%s", orca_ok ? (orca["a"] | "") : "");
   static Session *next = (Session *)ps_malloc(sizeof(Session) * MAX_ROWS);
   int n = 0;
+  orcabot_set(orca);
+  if (orcabot_tabs() != tabs_placed) orcapanel_layout(area_x, area_y, area_w, area_h);  // 탭 줄이 생겼거나 없어졌다
   for (JsonObjectConst item : orca["list"].as<JsonArrayConst>()) {
+    if (orcabot_is_bot(item)) continue;  // 봇은 봇 탭에서 (결정 대기를 권한 요청으로 알리지 않는다)
     if (n >= MAX_ROWS) break;
     Session &s = next[n++];
     snprintf(s.id, sizeof(s.id), "%s", item["id"] | "");
@@ -1772,6 +1789,7 @@ void orcapanel_build(lv_obj_t *parent) {
     }
     lv_obj_add_flag(p.page, LV_OBJ_FLAG_HIDDEN);
   }
+  orcabot_build(panel);
   build_pop();
   build_qr();
   lv_timer_create([](lv_timer_t *) {
@@ -1787,13 +1805,18 @@ void orcapanel_build(lv_obj_t *parent) {
 }
 
 void orcapanel_layout(int x, int y, int w, int h) {
-  area_w = w, area_h = h;
+  area_x = x, area_y = y, area_w = w, area_h = h;
   lv_obj_set_size(panel, w, h);
   lv_obj_set_pos(panel, x, y);
   lv_obj_set_width(state_lbl, w - 20);
   lv_obj_align(state_lbl, LV_ALIGN_CENTER, 0, 0);
+  orcabot_layout(w, h - ORCABOT_TAB_H);
+  // 봇이 있으면 위에 '봇 | 세션' 탭 줄을 두고 세션 쪽은 그 아래에 놓는다
+  tabs_placed = orcabot_tabs();
+  int top = tabs_placed ? ORCABOT_TAB_H : 0;
+  y = top, h -= top;
   lv_obj_set_size(pager, w, h);
-  lv_obj_set_pos(pager, 0, 0);
+  lv_obj_set_pos(pager, 0, y);
   place_pop();
   place_qr();
   // 세로 화면은 폭이 좁아 2칸으로 (이름이 ... 으로 잘리지 않게). 홈 아이콘과 같다 (ui.cpp layout_home).
@@ -1830,6 +1853,7 @@ void orcapanel_show(bool on) {
     // 받아쓰기는 다른 화면으로 가도 이어진다 (사용량 화면 버튼과 같다)
     close_qr();
     pop_edit_cancel();
+    orcabot_show(false);
     lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
   }
 }

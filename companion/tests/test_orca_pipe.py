@@ -222,11 +222,10 @@ def _fake_orca(folder, name, answer):
 
 def test_recovers_after_orca_stalls_and_restarts(tmp_path, monkeypatch):
     """ORCA 가 멈추면(소켓도 CLI 도 답 없음) 목록을 비우지 않고 못 읽었다고 보낸다. ORCA 를 다시 켜 소켓 자리·토큰이
-    바뀌면 다음 읽기에서 새 자리로 붙어 채팅 세션을 다시 읽는다 (2026-12-06)."""
+    바뀌면 다음 읽기에서 새 자리로 붙어 세션을 다시 읽는다 (2026-12-06)."""
     monkeypatch.setattr(orca.sys, "platform", "darwin")
     monkeypatch.setattr(orca, "_screen_order", lambda: ({}, {}))
     monkeypatch.setattr(orca, "_custom_titles", lambda: {})
-    monkeypatch.setattr(orca, "_tab_labels", lambda: {})
     monkeypatch.setattr(orca, "_workspace_sessions", lambda: [])
     monkeypatch.setenv("ORCA_USER_DATA_PATH", str(tmp_path))
     cli = tmp_path / "orca"
@@ -250,12 +249,11 @@ def test_recovers_after_orca_stalls_and_restarts(tmp_path, monkeypatch):
         assert inst.cli is None  # 멈춘 CLI 는 버리고 다음에 다시 찾는다
 
         servers[0].close()
-        start("new.sock", {"worktree.ps": {"worktrees": [{"worktreeId": "w", "path": "/p", "agents": []}]}, "terminal.list": {"terminals": []},
-                           "agent.list": {"agents": [{"orcaSessionId": "abc", "kind": "chat", "worktreeId": "w",
-                                                      "state": "done", "paneKey": "structured-agent-session-abc:l",
-                                                      "title": "새 채팅"}]}}, "t2")
+        start("new.sock", {"worktree.ps": {"worktrees": []},
+                           "terminal.list": {"terminals": [{"handle": "term_abc", "tabId": "t", "leafId": "l",
+                                                            "connected": True, "title": "새 세션"}]}}, "t2")
         state = inst._read()
-        assert state["ok"] and [r["t"] for r in state["list"]] == ["새 채팅"]
+        assert state["ok"] and [r["t"] for r in state["list"]] == ["새 세션"]
     finally:
         for server in servers:
             server.close()
