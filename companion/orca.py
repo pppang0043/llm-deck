@@ -12,9 +12,9 @@
   - 세션 팝업 버튼을 꾹 누른 수정·위치 조정: {"orca": "edit", "key": id}, 보드에 저장된 내용 {"orca": "saved_*"}. popbuttons.py 참고.
   - 받아쓰기에서 "슬래시 커밋" 처럼 말하면 "/commit" 으로 바꾼다 (Claude Code 의 / 명령·스킬). slash_words 참고.
   - 터미널 출력이 IDLE_HIDE_S 동안 없던 세션은 보내지 않는다 (지금 보이는 세션, 권한 요청·작업 중인 세션은 남긴다. S31 과 같다).
-  - 채팅 세션(orca agent list 의 kind "chat")도 같은 목록에 "[채팅] " 을 붙여 넣는다. 누르면 그 탭을 띄우고(terminal.reveal),
+  - 채팅 세션(orca agent list 의 kind "chat")도 같은 목록에 넣는다 (터미널 제목 앞에 "[터미널] " 을 붙여 구분한다). 누르면 그 탭을 띄우고(terminal.reveal),
     받아 적은 글과 Enter 로 끝나는 팝업 글은 orca agent send 로 바로 보낸다 (채팅엔 입력칸에 넣어 두는 길이 없다).
-    감독받는 중인 워커와 봇 채팅은 넣지 않는다 (봇 결정은 S31 과 PC 창이 맡는다).
+    오너가 직접 연 작업 공간의 채팅만 넣는다. 봇·/orchestration 이 만든 작업 공간과 워커 채팅은 빼고, 봇 결정은 S31 과 PC 창이 맡는다.
 ORCA 가 꺼져 있거나 orca 명령을 못 찾으면 {"ok": false} 를 보낸다.
 """
 
@@ -44,9 +44,8 @@ MAX_SESSIONS = 24  # 기기 orcapanel.cpp 의 MAX_ROWS
 IDLE_HIDE_S = 24 * 3600  # 터미널 출력이 이만큼 없던 세션은 목록에서 뺀다
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 BUNDLE_ID = "com.stablyai.orca"  # Mac 의 ORCA 앱
-BOTS_DIR = Path.home() / ".orca" / "bots"  # ORCA 봇의 작업 폴더들
 CHAT_PREFIX = "chat:"  # 채팅 세션의 handle 앞 (터미널은 "term_")
-CHAT_MARK = "[채팅] "  # 기기 목록에서 채팅을 터미널과 구분한다
+TERMINAL_MARK = "[터미널] "  # 기기 목록에서 터미널을 채팅과 구분한다 (세션은 대부분 채팅이라 드문 쪽에 단다)
 HIDDEN_FILE = Path.home() / ".llm-deck" / "orca_hidden.json"  # 기기에서 숨긴 터미널 handle 들
 # /orchestration 이 워커에게 주는 첫 글. 일을 끝낸 워커는 ORCA 가 parentPaneKey 를 지워서 이것으로도 알아본다
 WORKER_PROMPT = "You are working inside Orca, a multi-agent IDE."
@@ -448,28 +447,30 @@ def _tab_labels() -> dict[str, str]:
 
 def chat_sessions(listing: dict, ps: dict) -> list[dict]:
     """ORCA 채팅 세션 (orca agent list 의 kind "chat"). 요즘 ORCA 세션은 대부분 채팅이라 terminal list 에 없다 (2026-12-06).
-    감독받는 중인 /orchestration 워커와 봇 채팅(~/.orca/bots)은 뺀다. S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
+    오너가 직접 연 작업 공간의 채팅만 넣는다 (아래 기준). S31 도 가져다 쓸 수 있게 Orca 와 떨어진 함수로 둔다.
     돌려주는 것: [{"handle": "chat:<세션 id>", "tab", "worktreeId", "path", "title", "agent": worktree ps 의 항목 또는 None,
     "state": agent list 의 상태, "updatedAt"}]"""
     agents, paths = {}, {}
     for wt in ps.get("worktrees", []):
+        # 봇·/orchestration 이 만든 작업 공간(new-child worktree, 봇 홈 폴더)은 creatorProvenance 가 {"kind": "host"} 이고
+        # 오너가 ORCA 에 넣은 프로젝트는 비어 있다 (2026-12-06 worktree ps 로 확인). 그런 작업 공간의 채팅은 모두 뺀다
+        if wt.get("creatorProvenance") or wt.get("botHome"):
+            continue
         paths[wt.get("worktreeId")] = wt.get("path") or ""
         for agent in wt.get("agents", []):
             agents[agent.get("paneKey")] = agent
-    bots = str(BOTS_DIR)
     found = []
     for chat in listing.get("agents", []):
         pane, sid = chat.get("paneKey") or "", chat.get("orcaSessionId")
         if chat.get("kind") != "chat" or not sid or ":" not in pane:
             continue
-        agent = agents.get(pane)
-        # 감독받는 중인 워커만 뺀다. 끝난 워커 채팅은 프로젝트 탭으로 남고 마지막 글이 메일("──── From:")로 바뀌어
-        # 첫 글(WORKER_PROMPT)로는 가를 수 없다. 요즘 프로젝트 세션은 거의 이런 채팅이다 (2026-12-06)
-        if agent and agent.get("parentPaneKey"):
+        if chat.get("worktreeId") not in paths:
             continue
-        path = paths.get(chat.get("worktreeId")) or ""
-        if path == bots or path.startswith(bots + os.sep):
-            continue  # 봇 결정은 S31 과 PC 창이 맡는다
+        agent = agents.get(pane)
+        # 오너 프로젝트에 띄운 워커(structworker, --worktree current)도 뺀다 (터미널과 같은 기준)
+        if agent and (agent.get("parentPaneKey") or (agent.get("prompt") or "").startswith(WORKER_PROMPT)):
+            continue
+        path = paths[chat.get("worktreeId")]
         found.append({"handle": CHAT_PREFIX + sid, "tab": pane.split(":")[0], "worktreeId": chat.get("worktreeId") or "",
                       "path": path, "title": chat.get("title") or "", "agent": agent,
                       "state": chat.get("state"), "updatedAt": chat.get("updatedAt")})
@@ -697,7 +698,7 @@ class Orca:
                 continue
             path = term.get("worktreePath") or ""
             # 사용자가 탭에 붙인 이름이 있으면 그것, 없으면 Claude 가 붙인 자동 제목
-            title = custom.get(tab) or _short_title(term.get("title"))
+            title = TERMINAL_MARK + (custom.get(tab) or _short_title(term.get("title")))
             rows.append(_row(short, title, path, state, agent))
             handles[short] = handle
             tabs[handle] = tab
@@ -713,7 +714,7 @@ class Orca:
             if (isinstance(last, (int, float)) and last < idle_before and state not in ("permission", "working")
                     and not (active and tab == active)):
                 continue
-            title = CHAT_MARK + (labels.get(tab) or _short_title(chat["title"]))
+            title = labels.get(tab) or _short_title(chat["title"])
             rows.append(_row(short, title, chat["path"], state, chat["agent"]))
             handles[short] = handle
             tabs[handle] = tab

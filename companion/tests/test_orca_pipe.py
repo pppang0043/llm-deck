@@ -250,12 +250,12 @@ def test_recovers_after_orca_stalls_and_restarts(tmp_path, monkeypatch):
         assert inst.cli is None  # 멈춘 CLI 는 버리고 다음에 다시 찾는다
 
         servers[0].close()
-        start("new.sock", {"worktree.ps": {"worktrees": []}, "terminal.list": {"terminals": []},
+        start("new.sock", {"worktree.ps": {"worktrees": [{"worktreeId": "w", "path": "/p", "agents": []}]}, "terminal.list": {"terminals": []},
                            "agent.list": {"agents": [{"orcaSessionId": "abc", "kind": "chat", "worktreeId": "w",
                                                       "state": "done", "paneKey": "structured-agent-session-abc:l",
                                                       "title": "새 채팅"}]}}, "t2")
         state = inst._read()
-        assert state["ok"] and [r["t"] for r in state["list"]] == ["[채팅] 새 채팅"]
+        assert state["ok"] and [r["t"] for r in state["list"]] == ["새 채팅"]
     finally:
         for server in servers:
             server.close()
