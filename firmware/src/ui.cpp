@@ -997,7 +997,7 @@ static void build_home() {
   orcapanel_build(lv_scr_act());
 }
 
-// 홈 아이콘 배치: 가로 화면 3+2, 세로 화면 2+2+1. 덜 찬 마지막 줄은 가운데로. 가로 화면에서는 카메라와 ORCA 자리를 바꾼다.
+// 홈 아이콘 배치: 가로 화면 3+2, 세로 화면 2+2+1. 덜 찬 마지막 줄은 칸을 넓혀 빈칸 없이. 가로 화면에서는 카메라와 ORCA 자리를 바꾼다.
 static void layout_home() {
   int w = display_width(), h = display_height() - STATUS_H;
   lv_obj_set_size(home, w, h);
@@ -1012,8 +1012,9 @@ static void layout_home() {
   for (int i = 0; i < HOME_ICONS; i++) {
     int slot = cols == 3 && (i == 1 || i == 3) ? 4 - i : i;
     int in_row = HOME_ICONS - slot / cols * cols < cols ? HOME_ICONS - slot / cols * cols : cols;
-    lv_obj_set_size(home_icons[i], cw, 82);
-    lv_obj_set_pos(home_icons[i], (slot % cols) * cw + (cols - in_row) * cw / 2, (slot / cols) * ch + (ch - 82) / 2);
+    int rw = w / in_row;  // 덜 찬 줄은 칸을 넓혀 폭을 채운다
+    lv_obj_set_size(home_icons[i], rw, 82);
+    lv_obj_set_pos(home_icons[i], (slot % cols) * rw, (slot / cols) * ch + (ch - 82) / 2);
   }
 }
 
