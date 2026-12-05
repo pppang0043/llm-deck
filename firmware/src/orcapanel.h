@@ -30,6 +30,8 @@ bool orcapanel_received();
 bool orcapanel_running();
 // 받아쓰기 진행이나 연결이 바뀌었을 때 다시 그린다 (ui_refresh_talk 가 부른다)
 void orcapanel_refresh();
+// 그 세션(봇)에 받아쓰기를 시작한다. 받아쓰는 중이면 끝내고 넣는다 (orcabot.cpp 도 쓴다)
+void orcapanel_dictate(const char *id);
 // 키워드 단축키 목록이 바뀌면 세션 팝업 버튼을 다시 만든다 (pcpanel.cpp 가 부른다)
 void orcapanel_keywords_changed();
 // PC 가 보낸 {"pop": [...]} (link.cpp 가 부른다)

@@ -6,7 +6,9 @@
 void quickpanel_init(void (*sleep_handler)(), void (*drive_handler)());
 void quickpanel_layout();
 // ORCA 완료 알림: 양쪽 화면 가운데 팝업. 팝업 노출은 읽음이 아니며 상단 목록을 열면 읽음 처리.
-void quickpanel_notify(const char *text);
+// tag: 다른 곳에서 풀리면 지울 알림의 꼬리표 (ORCA 봇 결정). quickpanel_resolve 가 그 꼬리표로 시작하는 알림을 목록·종 수·팝업에서 지운다
+void quickpanel_notify(const char *text, const char *tag = "");
+void quickpanel_resolve(const char *tag);
 unsigned quickpanel_unread_count();
 bool quickpanel_is_open();
 // 상태줄의 오른쪽 요소 앞에 알림 아이콘/개수를 놓고 그 요소를 돌려준다 (미확인 0개면 원래 요소).

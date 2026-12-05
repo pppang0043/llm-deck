@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 import orca
@@ -187,7 +189,7 @@ def test_session_order_follows_orca_screen(o, monkeypatch):
     state = o._read()
     assert [r["id"] for r in state["list"]] == ["cccc1", "bbbb2", "bbbb1", "aaaa1", "zzzz1"]
     assert state["list"][1]["s"] == "permission"
-    assert state["list"][1]["t"] == "[터미널] 세션bbbb2"  # 앞의 ✳ 표시를 뗀다
+    assert state["list"][1]["t"] == "세션bbbb2"  # 앞의 ✳ 표시를 뗀다
     assert o.handles["bbbb2"] == "term_bbbb2"
 
     # 화면 상태를 못 읽으면 orca terminal list 순서 그대로
@@ -460,94 +462,6 @@ def test_read_keeps_sessions_orphaned_by_orca_restart(o, monkeypatch):
     assert o.tabs["term_live1"] == "t"
 
 
-def _chat_orca(o, monkeypatch, chats, ps_agents=(), terms=()):
-    """채팅 세션만 있는 ORCA (2026-12-06: 세션이 모두 채팅이라 terminal list 가 비었다)."""
-    host = {"kind": "host"}  # 봇·/orchestration 이 만든 작업 공간
-    ps = {"worktrees": [{"worktreeId": "w1", "path": "/p/app", "creatorProvenance": None, "agents": list(ps_agents)},
-                        {"worktreeId": "wb", "path": "/b/iot", "creatorProvenance": host, "botHome": True, "bot": "IOT",
-                         "agents": []},
-                        {"worktreeId": "wc", "path": "/w/conch", "creatorProvenance": host, "agents": []}]}
-    monkeypatch.setattr(orca, "_tab_labels", lambda: {"structured-agent-session-a": "내 채팅",
-                                                     "structured-agent-session-b": "Home"})
-
-    def run(*args, **k):
-        if args[:2] == ("worktree", "ps"):
-            return ps
-        if args[:2] == ("terminal", "list"):
-            return {"terminals": list(terms)}
-        if args[:2] == ("agent", "list"):
-            return {"agents": chats}
-        o.sent_cmds.append(args)
-        return {}
-    monkeypatch.setattr(o, "_run", run)
-
-
-def _chat(sid, wt="w1", **kw):
-    return {"orcaSessionId": sid, "kind": "chat", "worktreeId": wt, "state": "done",
-            "paneKey": f"structured-agent-session-{sid}:leaf", "title": "첫 질문", **kw}
-
-
-def test_read_lists_chat_sessions(o, monkeypatch):
-    worker = {"paneKey": "structured-agent-session-w:leaf", "parentPaneKey": "p:l", "prompt": orca.WORKER_PROMPT}
-    done_worker = {"paneKey": "structured-agent-session-d:leaf", "prompt": orca.WORKER_PROMPT + " ..."}
-    asking = {"paneKey": "structured-agent-session-a:leaf", "mainAgent": {"state": "waiting"},
-              "programStatus": {"state": "blocked", "kind": "question"}, "lastAssistantMessage": "고를까요?"}
-    terminal = {"orcaSessionId": "t", "kind": "terminal", "paneKey": "x:y"}
-    chats = [_chat("a"), _chat("w"), _chat("d"), _chat("b", wt="wb"), _chat("c", wt="wc"), _chat("x", wt="gone"), terminal]
-    _chat_orca(o, monkeypatch, chats, [worker, done_worker, asking])
-    state = o._read()
-    assert state["ok"]
-    assert state["list"] == [{"id": "ca", "t": "내 채팅", "p": "app", "s": "waiting", "q": True, "m": "고를까요?"},
-                             {"id": "cb", "t": "IOT · Home", "p": "iot", "s": "done"}]
-    assert o.handles == {"ca": "chat:a", "cb": "chat:b"}
-    assert o.tabs["chat:a"] == "structured-agent-session-a" and o.places["chat:a"] == "w1"
-
-
-def test_read_keeps_terminals_next_to_chats(o, monkeypatch):
-    term = {"handle": "term_abc", "tabId": "t", "leafId": "l", "connected": True, "title": "터미널 세션"}
-    _chat_orca(o, monkeypatch, [_chat("a")], terms=[term])
-    assert [(r["id"], r["t"]) for r in o._read()["list"]] == [("abc", "[터미널] 터미널 세션"), ("ca", "내 채팅")]
-
-
-def test_read_fails_whole_when_agent_list_fails(o, monkeypatch):
-    """agent list 만 실패해도 빈 목록("열린 세션이 없습니다") 대신 못 읽었다고 보낸다."""
-    _chat_orca(o, monkeypatch, [_chat("a")])
-    run = o._run
-    monkeypatch.setattr(o, "_run", lambda *a, **k: None if a[:2] == ("agent", "list") else run(*a, **k))
-    assert o._read() == {"ok": False, "list": []}
-
-
-def test_chat_dictation_goes_by_agent_send(o, monkeypatch):
-    _chat_orca(o, monkeypatch, [_chat("a")])
-    o._read()
-    monkeypatch.setattr(o, "showing", lambda h: pytest.fail("채팅은 보이는 탭을 보지 않는다"))
-    assert o.send_text("chat:a", "안녕") is None
-    assert o.sent_cmds == [("agent", "send", "a", "안녕")]
-
-
-def test_chat_keys_only_send_text_with_enter(o, monkeypatch):
-    _chat_orca(o, monkeypatch, [_chat("a")])
-    o._read()
-    for key in ("tab", "erase", "esc", "skill:proto-design"):
-        o.send_key("ca", key)
-        assert "보낼 수 없습니다" in o.pending_toast
-    o.reply("ca", "allow")
-    assert o.sent_cmds == []
-    o.send_key("ca", "resume")
-    o.reply("ca", "continue")
-    assert o.sent_cmds == [("agent", "send", "a", "/resume"), ("agent", "send", "a", "계속")]
-
-
-def test_activate_chat_reveals_its_tab(o, monkeypatch):
-    _chat_orca(o, monkeypatch, [_chat("a")])
-    o._read()
-    calls = []
-    monkeypatch.setattr(orca, "_pipe_call", lambda *a: calls.append(a) or ("answered", {"reveal": {}}))
-    monkeypatch.setattr(orca.subprocess, "run", lambda *a, **k: None)
-    assert o.activate("ca") == "chat:a"
-    assert calls == [("terminal.reveal", {"worktreeId": "w1", "tabId": "structured-agent-session-a"}, 10)]
-
-
 def test_active_tab_reads_chat_tab_group(monkeypatch):
     """채팅 탭을 보고 있으면 activeTabId 는 비고 탭 묶음에 있다 (2026-12-06 실제 저장 값)."""
     session = {"activeTabId": None, "activeWorktreeId": "w1", "activeGroupIdByWorktree": {"w1": "g1"},
@@ -556,3 +470,598 @@ def test_active_tab_reads_chat_tab_group(monkeypatch):
     assert orca.active_tab() == "chat-tab"
     session["activeTabId"] = "term-tab"
     assert orca.active_tab() == "term-tab"
+
+
+BOTS = {"bots": [{"id": "13ee4d72-b083-40e5-a956-428dd439e260", "name": "IOT", "paused": False},
+                 {"id": "99999999-0000", "name": "쉬는봇", "paused": True}]}
+
+
+def bot_run(terminals, calls, need=0, home_state="done", other_state="done"):
+    """terminal list + 봇 CLI 답. 봇 IOT 의 홈 채팅 h1, 다른 채팅 c2."""
+    def run(*a, **k):
+        calls.append(a)
+        if a[:2] == ("bot", "list"):
+            return BOTS
+        if a[:2] == ("agent", "list"):
+            return {"agents": [{"orcaSessionId": "h1", "state": home_state}, {"orcaSessionId": "c2", "state": other_state},
+                               {"orcaSessionId": "x9", "state": "working"}]}  # 남의 채팅
+        if a[:2] == ("bot", "chats"):
+            return {"chats": [{"id": "h1", "home": True}, {"id": "c2", "home": False}]}
+        if a[:3] == ("bot", "item", "list"):
+            return {"items": [{"number": n + 1, "title": f"항목{n + 1}",
+                               "question": {"question": "어느 쪽?", "options": [{"label": "A"}, {"label": "B"}]}}
+                              for n in range(need)]}
+        return {"worktrees": []} if a[0] == "worktree" else {"terminals": terminals}
+    return run
+
+
+MAIN_TERM = [{"handle": "term_main1", "tabId": "t1", "leafId": "l", "worktreePath": "/w/a",
+              "title": "main", "connected": True, "agentIdentity": None}]
+
+
+def test_bots_listed_first_with_home_state(o):
+    # 봇은 세션보다 앞에, 쉬는 봇은 뺀다. 상태는 홈 채팅. 봇 상태는 BOT_POLL_SECONDS 동안 다시 읽지 않는다
+    calls = []
+    o._run = bot_run(MAIN_TERM, calls)
+    rows = o._read()["list"]
+    assert [r["id"] for r in rows] == ["bot_13ee4d72", "main1"]
+    assert rows[0] == {"id": "bot_13ee4d72", "t": "IOT", "p": "bot", "s": "done", "n": 0, "d": []}
+    assert o.handles["bot_13ee4d72"] == "bot:IOT"
+    assert ("bot", "item", "list", "--bot", "IOT", "--status", "needs-you") in calls
+    o._read()
+    assert sum(1 for c in calls if c[:2] == ("bot", "list")) == 1
+    # 숨긴 봇은 빠지고, 봇이 살아 있는 동안 숨긴 목록에 남는다
+    o.hide("bot_13ee4d72")
+    assert [r["id"] for r in o._read()["list"]] == ["main1"]
+    assert "bot:IOT" in o.hidden
+
+
+@pytest.mark.parametrize("need, home, other, title, state", [
+    (0, "waiting", "done", "IOT", "waiting"),
+    (0, "done", "working", "IOT", "working"),  # 다른 채팅이 일하면 일하는 중
+    (2, "working", "done", "IOT · 결정 2", "permission"),  # 결정 기다림이 먼저
+])
+def test_bot_state_and_needs_you(o, need, home, other, title, state):
+    o._run = bot_run(MAIN_TERM, [], need, home, other)
+    row = o._read()["list"][0]
+    assert (row["t"], row["s"]) == (title, state)
+
+
+def test_bot_item_read_failure_keeps_need(o):
+    # 결정 목록을 한 번 못 읽어도 결정 수를 0 으로 떨어뜨리지 않는다 (기기가 다시 늘 때 새 결정으로 알고 진동했다)
+    base = bot_run(MAIN_TERM, [], need=1)
+    o._run = base
+    assert o._read()["list"][0]["n"] == 1
+    o._run = lambda *a, **k: None if a[:3] == ("bot", "item", "list") else base(*a, **k)
+    o.bots_at = 0
+    assert o._read()["list"][0]["n"] == 1
+
+
+def test_quick_reply_not_sent_to_bot(o):
+    o.handles = {"bot_13ee4d72": "bot:IOT"}
+    o._run = lambda *a, **k: o.sent_cmds.append(a) or {}
+    for name in ("allow", "deny", "continue"):
+        o.reply("bot_13ee4d72", name)
+        assert o.sent_cmds == [] and "빠른 답" in o.pending_toast
+
+
+def test_bot_list_failure_keeps_terminals(o):
+    terminals = [{"handle": "term_main1", "tabId": "t1", "leafId": "l", "worktreePath": "/w/a",
+                  "title": "main", "connected": True}]
+    o._run = lambda *a, **k: None if a[0] == "bot" else {"worktrees": []} if a[0] == "worktree" else {"terminals": terminals}
+    state = o._read()
+    assert state["ok"] and [r["id"] for r in state["list"]] == ["main1"]
+
+
+def test_dictation_to_bot_uses_orchestration_send(o):
+    o.handles = {"bot_13ee4d72": "bot:IOT"}
+    o._run = lambda *a, **k: o.sent_cmds.append(a) or {}
+    assert o.send_text("bot:IOT", "오늘 할 일 정리해 줘 ") is None
+    assert o.sent_cmds == [("orchestration", "send", "--from", orca.BOT_SENDER, "--to", "bot:IOT", "--type", "handoff",
+                            "--subject", "오늘 할 일 정리해 줘", "--body", "오늘 할 일 정리해 줘")]
+    o._run = lambda *a, **k: None
+    assert o.send_text("bot:IOT", "안녕") == "ORCA 봇에 보내지 못했습니다"
+
+
+def test_bot_activate_does_not_switch_terminal(o, monkeypatch):
+    o.handles = {"bot_13ee4d72": "bot:IOT"}
+    o._run = lambda *a, **k: o.sent_cmds.append(a) or {}
+    monkeypatch.setattr(orca.subprocess, "run", lambda *a, **k: None)
+    assert o.activate("bot_13ee4d72") == "bot:IOT"
+    assert o.sent_cmds == []
+
+
+def test_keys_not_sent_to_bot(o):
+    o.handles = {"bot_13ee4d72": "bot:IOT"}
+    o._run = lambda *a, **k: o.sent_cmds.append(a) or {}
+    o.send_key("bot_13ee4d72", "enter")
+    assert o.sent_cmds == [] and "봇에는 키를" in o.pending_toast
+
+
+def test_chat_messages_roles_and_trims():
+    entries = [
+        {"kind": "message", "role": "user", "text": "오늘 할 일 정리해 줘"},
+        {"kind": "tool", "name": "Bash"},
+        {"kind": "message", "role": "assistant", "text": "NO_REPLY"},  # 답 없음은 뺀다
+        {"kind": "message", "role": "assistant", "text": "**두 가지**입니다 `a`"},
+        {"kind": "message", "role": "user", "text": "──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: 항목 2 바뀜\n본문"},
+        {"kind": "message", "role": "user",
+         "text": f"──── From: {orca.BOT_SENDER} ({orca.BOT_SENDER}) (handoff) ────\nSubject: 커밋\n커밋해 줘\n[Reply: orca ...]"},
+    ]
+    assert orca.chat_messages(entries) == [["me", "오늘 할 일 정리해 줘"], ["bot", "두 가지입니다 a"],
+                                           ["note", "ORCA:ITEMS: 항목 2 바뀜"], ["me", "커밋해 줘"]]
+    long = orca.chat_messages([{"kind": "message", "role": "assistant", "text": "가" * 2000}])
+    assert long[0][1].endswith("…") and len(long[0][1].encode()) <= orca.CHAT_MSG_BYTES
+    many = orca.chat_messages([{"kind": "message", "role": "user", "text": "나" * 190}] * 30)
+    assert len(many) <= orca.CHAT_MAX_MSGS and sum(len(t.encode()) for _, t in many) <= orca.CHAT_MAX_BYTES
+
+
+@pytest.mark.parametrize("question, expected", [
+    ({"question": "어느 쪽?", "options": [{"label": "A", "detail": "x"}, "B"]}, ("어느 쪽?", ["A", "B"])),
+    ({"questions": [{"ask": "합칠까?", "choices": [{"text": "예"}, {"text": "아니오"}]}]}, ("합칠까?", ["예", "아니오"])),
+    ("그냥 질문", ("그냥 질문", [])),
+    (None, ("제목", [])),  # 질문이 없으면 제목
+])
+def test_item_question_shapes(question, expected):
+    assert orca.item_question({"title": "제목", "question": question}) == expected
+
+
+def picked_bot(o, monkeypatch, need=0):
+    calls = []
+    run = bot_run(MAIN_TERM, calls, need)
+
+    def run_with_read(*a, **k):
+        if a[:2] == ("agent", "read"):
+            calls.append(a)
+            return {"entries": [{"kind": "message", "role": "assistant", "text": "네"}]}
+        return run(*a, **k)  # 여기서 calls 에 적는다
+
+    o._run = run_with_read
+    monkeypatch.setattr(orca.subprocess, "run", lambda *a, **k: pytest.fail("봇을 고를 때 ORCA 를 앞으로 띄우지 않는다"))
+    return calls
+
+
+def test_chat_sent_only_for_picked_bot(o, monkeypatch):
+    calls = picked_bot(o, monkeypatch)
+    assert "chat" not in o._read()  # 고르기 전에는 보내지 않는다
+    assert o.activate("bot_13ee4d72") == "bot:IOT"
+    assert o._read()["chat"] == {"id": "bot_13ee4d72", "m": [["bot", "네"]], "items": []}
+    assert ("agent", "read", "h1", "--limit", "100") in calls
+    o.handles["main1"] = "term_main1"
+    monkeypatch.setattr(orca.subprocess, "run", lambda *a, **k: None)
+    o.activate("main1")  # 세션을 고르면 대화를 그만 보낸다
+    assert "chat" not in o._read()
+
+
+def test_answer_item_sends_only_current_choice(o, monkeypatch):
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    assert o.state["chat"]["items"] == [{"n": 1, "q": "어느 쪽?", "o": ["A", "B"], "t": "항목1", "g": ""}]
+    assert o.state["list"][0]["n"] == 1 and o.state["list"][0]["s"] == "permission"
+    calls.clear()
+    for bad in ((2, 0), (1, 2), (1, "0")):  # 없는 항목, 없는 선택지, 숫자가 아닌 것
+        o.answer_item("bot_13ee4d72", *bad)
+        assert not any(c[0] == "orchestration" for c in calls) and "바뀌었" in o.pending_toast
+    o.answer_item("main1", 1, 0)  # 봇이 아닌 줄
+    assert not any(c[0] == "orchestration" for c in calls)
+    o.answer_item("bot_13ee4d72", 1, 1)
+    sent = [c for c in calls if c[0] == "orchestration"]
+    assert len(sent) == 1 and sent[0][:9] == ("orchestration", "send", "--from", orca.BOT_SENDER, "--to", "bot:IOT",
+                                               "--item", "1", "--type")
+    assert "\"B\"" in sent[0][-1] and o.pending_toast == "보냈습니다: B"
+
+
+def test_answer_result_sent_to_device(o, monkeypatch):
+    # 결정 답의 결과를 "r" 로 알린다: 기기는 받을 때까지 "보내는 중", 실패면 같은 항목에서 다시 고르게 한다
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    o.answer_item("bot_13ee4d72", 2, 0)  # 없는 항목
+    r = o.pending()["r"]
+    assert (r["id"], r["n"], r["ok"]) == ("bot_13ee4d72", 2, False) and "바뀌었" in r["e"]
+    base = o._run
+    o._run = lambda *a, **k: None if a[0] == "orchestration" else base(*a, **k)  # 봇에 못 보냄
+    o.answer_item("bot_13ee4d72", 1, 0)
+    r2 = o.pending()["r"]
+    assert (r2["n"], r2["ok"]) == (1, False) and r2["k"] > r["k"]
+    o._run = base
+    o.answer_item("bot_13ee4d72", 1, 1)
+    r3 = o.pending()["r"]
+    assert (r3["n"], r3["ok"], r3["e"]) == (1, True, "") and r3["k"] > r2["k"]
+    assert o.pending() is None  # 같은 결과는 다시 보내지 않는다
+
+
+def test_dictated_decision_result(o, monkeypatch):
+    # 결정 받아쓰기: 보내면 ok, 받아 적지 못하면 실패 결과로 기기의 "보내는 중"을 푼다
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": 1})
+    o.dictation_failed("bot:IOT")
+    r = o.pending()["r"]
+    assert (r["id"], r["n"], r["ok"]) == ("bot_13ee4d72", 1, False) and o.dictate_item is None
+    o.dictation_failed("bot:IOT")  # 기다리는 결정이 없으면 그대로
+    assert o.pending() is None
+    o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": 1})
+    assert o.send_text("bot:IOT", "할게") is None
+    r = o.pending()["r"]
+    assert (r["n"], r["ok"]) == (1, True)
+
+
+def test_cut_decisions_counted(o):
+    # 작은 화면이라 자른 선택지(xo), 같은 항목의 다른 질문(xq), 보내지 못한 항목(xi)의 수를 보낸다
+    replies = [{"label": f"답{i}"} for i in range(6)]
+    item = {"number": 1, "title": "t", "question": {"decisions": [{"question": "첫 질문", "replies": replies},
+                                                                  {"question": "둘째", "replies": []}]}}
+    bot = {"items": [item] + [{"number": n, "question": "q"} for n in range(2, 6)]}
+    rows = o._bot_items(bot)
+    assert len(rows) == orca.MAX_ITEMS and rows[0]["xo"] == 2 and rows[0]["xq"] == 1
+    assert "xo" not in rows[1] and "xq" not in rows[1]
+    assert o._more_items(bot) == {"xi": 2} and o._more_items({"items": [item]}) == {}
+
+
+def test_recommended_options_sent(o):
+    # ORCA 의 추천 선택지(replies[].recommended)는 기기에 번호로 보낸다 (기기·미러 결정 창에 "추천")
+    item = {"number": 1, "title": "t", "question": {"decisions": [{"question": "어느 쪽?", "replies": [
+        {"label": "A", "recommended": False}, {"label": "B", "recommended": True}, {"label": "C"}]}]}}
+    assert orca.question_parts(item) == ("어느 쪽?", ["A", "B", "C"], [1])
+    assert orca.item_question(item) == ("어느 쪽?", ["A", "B", "C"])
+    rows = o._bot_items({"items": [item]})
+    assert rows[0]["o"] == ["A", "B", "C"] and rows[0]["rec"] == [1]
+    item["question"]["decisions"][0]["replies"][1]["recommended"] = False
+    assert "rec" not in o._bot_items({"items": [item]})[0]  # 추천이 없으면 칸을 보내지 않는다
+    # 다섯째 선택지(기기에 안 가는 것)의 추천은 보내지 않는다
+    item["question"]["decisions"][0]["replies"] = [{"label": str(i), "recommended": i == 4} for i in range(5)]
+    assert "rec" not in o._bot_items({"items": [item]})[0]
+
+
+def test_long_option_sent_whole(o):
+    # 긴 선택지는 기기 버튼이 줄을 넘겨 끝까지 보인다 (90바이트에서 잘려 끝이 안 보였다, 2026-12-02 오너)
+    label = "선택지가 아주 길어서 기기 버튼 안에서 두 줄을 넘고 세 줄째까지 이어지는 경우 (끝)"
+    item = {"number": 1, "question": {"decisions": [{"question": "q", "replies": [{"label": label}, {"label": "가" * 80}]}]}}
+    opts = o._bot_items({"items": [item]})[0]["o"]
+    assert opts[0] == label and len(label.encode()) > 90
+    assert len(opts[1].encode()) <= orca.OPTION_BYTES and opts[1].endswith("…")
+
+
+def test_decision_detail_sent_and_cut(o):
+    # 결정 본문(question.text)은 "자세히"로 펼쳐 본다. 길면 잘라 Orca 에서 보라고 붙인다
+    item = {"number": 1, "question": {"text": "**본문** `코드`", "decisions": [{"question": "q", "replies": [{"label": "A"}]}]}}
+    assert o._bot_items({"items": [item]})[0]["x"] == "본문 코드"
+    item["question"]["text"] = "가" * 2000
+    x = o._bot_items({"items": [item]})[0]["x"]
+    assert x.endswith(orca.DETAIL_MORE) and len(x.encode()) <= orca.DETAIL_BYTES
+    item["question"]["text"] = "q"  # 질문과 같으면 보내지 않는다
+    assert "x" not in o._bot_items({"items": [item]})[0]
+
+
+def test_worst_case_line_fits_device(o):
+    # 말풍선·결정 3개·세션 목록이 모두 꽉 차도 기기 한 줄(16KB, usb.py 와 같은 꼴) 안에 든다
+    reps = [{"label": "가" * 200} for _ in range(4)]
+    items = [{"number": n, "title": "가" * 100, "question": {"gist": "가" * 100, "text": "나" * 2000,
+              "decisions": [{"question": "다" * 200, "replies": reps}]}} for n in range(orca.MAX_ITEMS)]
+    m = orca.chat_messages([{"kind": "message", "role": "assistant", "text": "가" * 300}] * 20)
+    rows = [{"id": "s" * 40, "t": "가" * 30, "p": "가" * 20, "s": "permission", "n": 9, "d": list(range(8))}] * orca.MAX_SESSIONS
+    state = {"orca": {"ok": True, "list": rows, "a": "x" * 40, "chat": {"id": "bot_12345678", "m": m, "items": o._bot_items({"items": items})}}}
+    assert len(json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()) + 1 < 16384
+
+
+def test_picked_bot_items_refreshed_often(o, monkeypatch):
+    # 기기에서 연 봇은 결정 항목을 3초마다 다시 읽는다: ORCA 에서 답한 결정이 10초를 기다리지 않고 빠진다
+    need = {"n": 1}
+    calls = []
+    run = bot_run(MAIN_TERM, calls)
+    o._run = lambda *a, **k: (bot_run(MAIN_TERM, calls, need["n"])(*a, **k) if a[:3] == ("bot", "item", "list")
+                              else ({"entries": []} if a[:2] == ("agent", "read") else run(*a, **k)))
+    o._read()
+    o.activate("bot_13ee4d72")
+    assert len(o._read()["chat"]["items"]) == 1
+    need["n"] = 0  # ORCA 에서 답했다
+    o.bot_chat_at -= orca.BOT_CHAT_SECONDS  # 봇 전체 읽기(10초)는 아직이다
+    state = o._read()
+    assert state["chat"]["items"] == [] and state["list"][0]["n"] == 0
+
+
+def test_chat_read_failure_keeps_messages_not_items(o, monkeypatch):
+    # 대화를 못 읽어도 결정 항목은 지금 것으로 보낸다 (답한 결정이 남아 있지 않게)
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    assert len(o.state["chat"]["items"]) == 1
+    base = o._run
+    o._run = lambda *a, **k: None if a[:2] == ("agent", "read") else base(*a, **k)
+    o.bots[0]["items"] = []
+    o.bots[0]["need"] = 0
+    chat = o._chat(o.handles)
+    assert chat["m"] == o.state["chat"]["m"] and chat["items"] == []
+
+
+def test_answer_event_routed(o, monkeypatch):
+    got = []
+    o.answer_item = lambda *a: got.append(a)
+    monkeypatch.setattr(orca.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda self: target(*args)})())
+    o.on_event({"bot": "answer", "id": "bot_1", "item": 2, "opt": 0})
+    assert got == [("bot_1", 2, 0)]
+
+
+def test_item_question_real_orca_shape(o, monkeypatch):
+    # ORCA 1.4 의 실제 Needs you 항목 모양 (2026-11-27 IOT 항목 1, 글은 바꿨다). decisions[].replies[].label 이 선택지다
+    import json
+    from pathlib import Path
+    real = json.loads((Path(__file__).parent / "fixtures" / "orca_needs_you.json").read_text(encoding="utf-8"))
+    assert orca.item_question(real["items"][0]) == ("파일 3개를 덮어쓰셨나요?", ["했음", "아직"])
+    # 기기로 가는 chat.items 와 결정 답 전송 경로 (실제 봇에는 보내지 않는다)
+    calls = picked_bot(o, monkeypatch)
+    base = o._run
+    o._run = lambda *a, **k: real if a[:3] == ("bot", "item", "list") else base(*a, **k)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    item = o.state["chat"]["items"][0]
+    assert (item["n"], item["q"], item["o"]) == (1, "파일 3개를 덮어쓰셨나요?", ["했음", "아직"])
+    assert item["t"] == "LLM Deck: USB 끊김 원인 찾기" and item["g"].startswith("USB 리셋 반복 수정 완료")
+    assert len(item["g"].encode()) <= 190
+    o.answer_item("bot_13ee4d72", 1, 1)
+    sent = [c for c in calls if c[0] == "orchestration"]
+    assert len(sent) == 1 and sent[0][sent[0].index("--item") + 1] == "1" and "\"아직\"" in sent[0][-1]
+
+
+def test_bots_with_decisions_first(o):
+    # 결정을 기다리는 봇이 봇 목록 맨 위로 (그 안에서는 원래 순서)
+    o.bots = [{"id": "a" * 8, "name": "A", "need": 0, "state": "working"}, {"id": "b" * 8, "name": "B", "need": 2,
+              "items": [{"number": 7}, {"number": 9}]}, {"id": "c" * 8, "name": "C", "need": 0}]
+    o.bots_at = orca.time.monotonic()
+    rows, handles = [], {}
+    o._add_bots(rows, handles)
+    assert [r["t"] for r in rows] == ["B · 결정 2", "A", "C"]
+    assert rows[0]["d"] == [7, 9]  # 기기가 풀린 결정의 알림만 지우게 대기 결정 번호를 보낸다
+
+
+def test_dictated_decision_goes_to_item(o, monkeypatch):
+    # 결정 창의 받아쓰기: 받아 적은 글이 선택지 답과 같은 --item 경로로 "결정 n: 글" 이 된다. 한 번만 쓴다
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    calls.clear()
+    o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": 1})
+    assert o.send_text("bot:IOT", "다음 주에 할게 ") is None
+    sent = [c for c in calls if c[0] == "orchestration"]
+    assert len(sent) == 1 and sent[0][sent[0].index("--item") + 1] == "1"
+    assert sent[0][sent[0].index("--subject") + 1] == "결정 1: 다음 주에 할게" and sent[0][-1].endswith("결정 1: 다음 주에 할게")
+    calls.clear()
+    o.send_text("bot:IOT", "그냥 말")  # 다음 받아쓰기는 보통 메시지
+    assert "--item" not in [c for c in calls if c[0] == "orchestration"][0]
+    # 모르는 항목, 지우기(item 0), 시간이 지난 것은 보통 메시지
+    for item in (9, 0):
+        calls.clear()
+        o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": 1})
+        o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": item})
+        o.send_text("bot:IOT", "말")
+        assert "--item" not in [c for c in calls if c[0] == "orchestration"][0]
+    calls.clear()
+    o.on_event({"bot": "dictate_item", "id": "bot_13ee4d72", "item": 1})
+    o.dictate_item = (*o.dictate_item[:2], o.dictate_item[2] - orca.DICTATE_ITEM_S - 1)
+    o.send_text("bot:IOT", "늦은 말")
+    assert "--item" not in [c for c in calls if c[0] == "orchestration"][0]
+
+
+def test_picked_bot_sends_cached_decisions_at_once(o, monkeypatch):
+    # 봇을 고르면 CLI 를 다시 부르지 않고 읽어 둔 결정 항목을 바로 보낸다 (읽기 스레드의 새 대화가 오면 그것으로)
+    calls = picked_bot(o, monkeypatch, need=1)
+    o.state = o._read()
+    o.sent = None
+    o.pending()
+    calls.clear()
+    o.tab_moved.clear()
+    o.activate("bot_13ee4d72")
+    assert calls == [] and o.tab_moved.is_set()
+    chat = o.pending()["chat"]
+    assert chat["id"] == "bot_13ee4d72" and chat["m"] == [["bot", "네"]] and chat["items"][0]["q"] == "어느 쪽?"
+    o.state = o._read()  # 읽기 스레드가 대화까지 채운다 (미리 읽은 것과 같으면 다시 보내지 않는다)
+    assert o.state["chat"]["m"] == [["bot", "네"]] and o.pending() is None
+    # 결정도 이전 대화도 없는 봇은 미리 보내지 않는다 (빈 대화를 잠깐 보이지 않게)
+    o.quick_chat = None
+    o.bots[0]["items"] = []
+    o.bots[0]["m"] = []
+    o.state = {**o.state, "chat": None}
+    o.activate("bot_13ee4d72")
+    assert o.quick_chat is None
+
+
+def test_first_open_uses_prefetched_messages(o, monkeypatch):
+    # 10초마다 모든 봇의 홈 대화를 미리 읽어 두어, 처음 누른 봇도 CLI 를 기다리지 않고 대화를 바로 보낸다
+    calls = picked_bot(o, monkeypatch)  # 결정 없음
+    o.state = o._read()
+    assert ("agent", "read", "h1", "--limit", "100") in calls  # 목록을 읽을 때 대화도 읽었다
+    o.sent = None
+    o.pending()
+    calls.clear()
+    o.activate("bot_13ee4d72")
+    assert calls == []
+    assert o.pending()["chat"] == {"id": "bot_13ee4d72", "m": [["bot", "네"]], "items": []}
+    # 대화를 못 읽은 번에는 전에 읽은 것을 그대로 둔다
+    base = o._run
+    o._run = lambda *a, **k: None if a[:2] == ("agent", "read") else base(*a, **k)
+    o._read_bots()
+    assert o.bots[0]["m"] == [["bot", "네"]]
+
+
+def needs_you(n, event, question=True):
+    return {"number": n, "title": f"항목{n}", "question": {"eventId": event, "decisions": [
+        {"question": "어느 쪽?", "replies": [{"label": "A"}, {"label": "B"}]}]} if question else None}
+
+
+def test_no_fake_decision_after_answer(o, monkeypatch):
+    # 2026-11-27 실물: 기기에서 답한 뒤 봇이 처리할 때까지 13초 동안 "결정 1"이 남았다. 답한 질문은 바로 빼고,
+    # ORCA 가 같은 질문을 계속 Needs you 로 보여도 세지 않는다. 같은 항목의 새 질문(eventId 가 다름)은 다시 센다
+    listed = {"items": [needs_you(2, "e10")]}
+    calls = picked_bot(o, monkeypatch)
+    base = o._run
+    o._run = lambda *a, **k: listed if a[:3] == ("bot", "item", "list") else base(*a, **k)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    assert o.state["list"][0]["n"] == 1 and o.state["list"][0]["s"] == "permission"
+    o.answer_item("bot_13ee4d72", 2, 0)
+    row = o._read()["list"][0]
+    assert row["n"] == 0 and row["s"] != "permission"  # 바로 빠진다
+    o.bots_at = 0
+    assert o._read()["list"][0]["n"] == 0  # ORCA 가 아직 같은 질문을 보여도
+    listed["items"] = [needs_you(2, "e11")]  # 봇이 같은 항목에 새 질문
+    o.bots_at = 0
+    assert o._read()["list"][0]["n"] == 1
+    listed["items"] = []  # 다 처리됨: 기억도 지운다
+    o.bots_at = 0
+    o._read()
+    assert o.answered == set()
+
+
+def test_needs_you_without_question_not_counted(o, monkeypatch):
+    calls = picked_bot(o, monkeypatch)
+    base = o._run
+    o._run = lambda *a, **k: {"items": [needs_you(1, "e1", question=False)]} if a[:3] == ("bot", "item", "list") else base(*a, **k)
+    assert o._read()["list"][0]["n"] == 0
+
+
+def test_unknown_decisions_on_first_read_not_sent(o, monkeypatch):
+    # 도우미를 켠 직후 항목 읽기가 실패하면 결정 0 으로 보냈다가 다음에 1 이 되어 기기가 새 결정으로 알렸다.
+    # 모르면 그 봇 줄을 아예 보내지 않는다 (나중에 새로 생긴 줄은 기기가 알리지 않는다)
+    calls = picked_bot(o, monkeypatch)
+    base = o._run
+    fail = {"on": True}
+    o._run = lambda *a, **k: (None if fail["on"] else {"items": [needs_you(1, "e1")]}) if a[:3] == ("bot", "item", "list") else base(*a, **k)
+    assert not any(r["p"] == "bot" for r in o._read()["list"])
+    fail["on"] = False
+    o.bots_at = 0
+    assert o._read()["list"][0]["n"] == 1
+    fail["on"] = True  # 한 번 읽은 뒤에는 실패해도 전 값을 쓴다
+    o.bots_at = 0
+    assert o._read()["list"][0]["n"] == 1
+
+
+def test_working_bot_chat_prefetched_often(o, monkeypatch):
+    # 일하는 중인 봇은 BOT_CHAT_SECONDS 마다 대화를 다시 읽어, 누를 때 새 답이 이미 와 있다. 쉬는(끝난) 봇은 10초 주기
+    calls = picked_bot(o, monkeypatch)
+    o._read()
+    o.bots[0]["state"] = "working"
+    calls.clear()
+    o.bot_chat_at -= orca.BOT_CHAT_SECONDS
+    o._read()
+    assert ("agent", "read", "h1", "--limit", "100") in calls and not any(c[:2] == ("bot", "list") for c in calls)
+    o.bots[0]["state"] = "done"
+    calls.clear()
+    o.bot_chat_at -= orca.BOT_CHAT_SECONDS
+    o._read()
+    assert ("agent", "read", "h1", "--limit", "100") not in calls
+
+
+def test_chat_hides_orca_payload_of_our_messages():
+    # 도우미가 보낸 메일: 결정 답은 "결정 25: A" 만, 받아 적은 글은 본문만. ORCA 가 붙인 [Payload: …] 는 말풍선에 보이지 않는다
+    payload = '[Payload: {"botRequest":{"from":"your owner\'s agent","kind":"handoff"}}]\n[Reply: orca orchestration reply --id m]'
+    head = f"──── From: {orca.BOT_SENDER.upper()} ({orca.BOT_SENDER}) (handoff) ────"
+    entries = [
+        {"kind": "message", "role": "user",
+         "text": f'{head}\nSubject: 결정 25: A\n오너가 S3 기기에서 항목 25 "어느 쪽?" 에 "A" 를 골랐습니다.\n{payload}'},
+        {"kind": "message", "role": "user", "text": f"{head}\nSubject: 내일 회의 정리\n내일 회의 정리해 줘\n{payload}"},
+    ]
+    assert orca.chat_messages(entries) == [["me", "결정 25: A"], ["me", "내일 회의 정리해 줘"]]
+
+
+def test_remote_environment_for_bots_only(o, monkeypatch):
+    monkeypatch.setattr(orca, "_pipe_call", lambda *a: ("unsent", None))  # Mac 소켓 읽기 대신 CLI 로
+    # [orca] environment: 봇·대화·결정 명령은 그 환경으로, 세션(터미널) 명령은 이 PC 로. 닿지 않으면 결정을 숨기고 이유를 보인다
+    o.env = "mac"
+    seen = []
+    o.cli = "orca"
+    import subprocess as sp
+
+    def fake_run(cmd, **k):
+        seen.append(cmd)
+        return sp.CompletedProcess(cmd, 1, "", "")
+
+    orig = orca.subprocess.run
+    orca.subprocess.run = fake_run
+    try:
+        o._run("bot", "list")
+        o._run("terminal", "list")
+        o._read_bots()
+    finally:
+        orca.subprocess.run = orig
+    assert seen[0][-3:] == ["--environment", "mac", "--json"] and "--environment" not in seen[1]
+    assert o.bots == [] and "mac ORCA 에 닿지 않습니다" in o.bots_error
+
+
+def test_simultaneous_answers_send_once(o, monkeypatch):
+    # 같은 결정에 거의 동시에 두 번 답한다 (기기 두 번 누르기, 미러 창): 보내는 동안 온 두 번째 답은 거절하고 봇에는 하나만 간다
+    import threading
+    calls = picked_bot(o, monkeypatch, need=1)
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    run, started, release = o._run, threading.Event(), threading.Event()
+
+    def slow(*a, **k):
+        if a[0] == "orchestration":
+            started.set()
+            release.wait(5)  # 첫 답을 보내는 중
+        return run(*a, **k)
+
+    o._run = slow
+    calls.clear()
+    first = threading.Thread(target=o.answer_item, args=("bot_13ee4d72", 1, 0))
+    first.start()
+    assert started.wait(5)
+    o.answer_item("bot_13ee4d72", 1, 1)
+    assert o.result["ok"] is False and "보내는 중" in o.result["e"]
+    release.set()
+    first.join(5)
+    sent = [c for c in calls if c[0] == "orchestration"]
+    assert len(sent) == 1 and "\"A\"" in sent[0][-1] and "S3 기기에서" in sent[0][-1]
+
+
+def test_answer_refused_when_s31_answered(o, monkeypatch):
+    # 같은 Mac 에 S31 도우미도 붙어 같은 봇에 답한다: 답 끝에 질문 표식 [q:eventId] 를 붙이고, 보내기 전에 봇 홈 채팅에서
+    # 다른 도우미가 보낸 같은 표식을 찾으면 거절한다. 보낸 이 이름이 S31 과 같아 S31 도우미도 S3 의 표식을 알아본다
+    calls, chat = [], []
+    run = bot_run(MAIN_TERM, calls, need=1)
+    item = {"number": 1, "title": "항목1", "question": {"eventId": "e42", "question": "어느 쪽?",
+                                                       "options": [{"label": "A"}, {"label": "B"}]}}
+
+    def run2(*a, **k):
+        if a[:3] == ("bot", "item", "list"):
+            calls.append(a)
+            return {"items": [item]}
+        if a[:2] == ("agent", "read"):
+            calls.append(a)
+            return {"entries": chat}
+        return run(*a, **k)
+
+    o._run = run2
+    o._read()
+    o.activate("bot_13ee4d72")
+    o.state = o._read()
+    o.answer_item("bot_13ee4d72", 1, 0)
+    sent = [c for c in calls if c[0] == "orchestration"]
+    assert len(sent) == 1 and sent[0][-1].endswith("\n[q:e42]") and sent[0][3] == "s31-deck"
+    # S31 도우미(가정)가 먼저 답했다: 같은 질문이 아직 결정 대기로 보이지만 채팅에 표식이 있다
+    other = orca.Orca({"enabled": False})
+    other._run = run2
+    other._read()
+    other.activate("bot_13ee4d72")
+    other.state = other._read()
+    chat.append({"kind": "message", "role": "user",
+                 "text": "──── From: S31-DECK (s31-deck) (handoff) ────\nSubject: 결정 1: A\n…\n[q:e42]"})
+    calls.clear()
+    other.answer_item("bot_13ee4d72", 1, 1)
+    assert not any(c[0] == "orchestration" for c in calls)
+    assert other.result["ok"] is False and "이미 답한" in other.result["e"]
+    # 누르지 않은 도우미도 정기 읽기에서 채팅 표식을 보고 결정을 뺀다 (화면이 바로 맞는다)
+    third = orca.Orca({"enabled": False})
+    third._run = run2
+    assert third._read()["list"][0]["n"] == 0

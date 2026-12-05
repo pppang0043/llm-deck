@@ -1,0 +1,29 @@
+{
+ "items": [
+  {
+   "number": 1,
+   "status": "needs_you",
+   "title": "LLM Deck: USB 끊김 원인 찾기",
+   "question": {
+    "eventId": "e78",
+    "text": "**USB 리셋 반복 수정 완료** (테스트 통과)\n- 원인: 포트를 다시 열 때 보내는 신호로 기기가 리셋됨\n- 포트를 열 때 리셋 신호(DTR/RTS)를 끄고 엽니다\n\n파일 3개를 덮어쓰셨나요?\n   - 했음\n   - 아직",
+    "gist": "USB 리셋 반복 수정 완료 (테스트 통과)",
+    "decisions": [
+     {
+      "question": "파일 3개를 덮어쓰셨나요?",
+      "replies": [
+       {
+        "label": "했음",
+        "recommended": false
+       },
+       {
+        "label": "아직",
+        "recommended": false
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
