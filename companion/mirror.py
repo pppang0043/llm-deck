@@ -33,6 +33,10 @@ KEEP_SECONDS = 2
 # 미러링 중 이만큼 기기에서 아무것도 오지 않으면 기기가 멈춘 것으로 보고 창에 알린다
 # (펌웨어 올리기가 중간에 끊겨 기기가 반쯤 써진 채 멈췄을 때 창이 마지막 화면 그대로 먹통처럼 보였다)
 SILENT_SECONDS = 75
+# 미러 창에서 누른 뒤 이 시간 안에 온 기기 입력은 미러에서 누른 것으로 센다
+MIRROR_TOUCH_SECONDS = 3
+# 사람이 누른 ORCA 입력 (기기가 저장 목록을 보내는 saved_* 와 화면 배치 layout 은 빼고)
+INPUT_ORCA = ("activate", "send", "reply", "hide", "edit", "new")
 
 PAGE = """<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>LLM Deck 미러링</title>
@@ -237,6 +241,7 @@ class Mirror:
         self.lost_at = 0.0  # 연결이 끊긴 시각 (0 = 붙어 있음)
         self.auto_open = False
         self.orca = None  # ORCA 팝업 버튼 수정 요청을 묻는 곳 (main.py 가 넣는다)
+        self.touched_at = 0.0  # 미러 창에서 마지막으로 누른 시각
         self.split = None  # 기기의 나눠 쓰기 (True = 기기 LCD 는 사용량, False = 같은 화면, None = 모름·옛 펌웨어)
         if not cfg.get("enabled", True):
             return
@@ -251,9 +256,14 @@ class Mirror:
         self.auto_open = cfg.get("auto_open", True)
 
     def on_event(self, event: dict) -> None:
-        """기기가 알려 준 나눠 쓰기 상태 {"mirror_split": bool} (미러링 중 바뀔 때와 10초마다)"""
+        """기기가 알려 준 나눠 쓰기 상태 {"mirror_split": bool} (미러링 중 바뀔 때와 10초마다). 사람이 누른 기기 입력은 한 줄씩 남긴다
+        (S31 과 같은 형식. 사용 집계는 s31-deck ops/vibe_usage.py)"""
         if isinstance(event, dict) and isinstance(event.get("mirror_split"), bool):
             self.split = event["mirror_split"]
+        kind = input_kind(event)
+        if kind:
+            where = "미러" if time.time() - self.touched_at < MIRROR_TOUCH_SECONDS else "기기"
+            print(f"[input] {time.strftime('%m-%d %H:%M:%S')} 기기 입력 {kind} ({where})")
 
     def link_lost(self) -> None:
         self.split = None
@@ -456,6 +466,8 @@ class Mirror:
                         message = {"touch": [_point(p) for p in body["points"][:14]]}
                     else:
                         message = {"touch": _point(body)}
+                    if path == "touch":
+                        mirror.touched_at = time.time()
                 except (ValueError, KeyError, TypeError, AttributeError):
                     self._reply(400, b"", "text/plain")
                     return
@@ -470,6 +482,19 @@ class Mirror:
                 self._reply(204, b"", "text/plain")
 
         return Handler
+
+
+def input_kind(event) -> str | None:
+    """사람이 기기(또는 미러 창)에서 누른 입력이면 그 종류, 아니면 None"""
+    if not isinstance(event, dict):
+        return None
+    if isinstance(event.get("ask"), str) and not event.get("talk"):
+        return "ask:" + event["ask"]
+    if event.get("orca") in INPUT_ORCA:
+        return "orca:" + event["orca"]
+    if isinstance(event.get("bot"), str):
+        return "bot:" + event["bot"]
+    return None
 
 
 def _point(p: dict) -> dict:
