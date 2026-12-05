@@ -37,6 +37,8 @@ static TaskHandle_t ui_task = nullptr;  // ui_init 을 부른 태스크 (setup �
 LV_FONT_DECLARE(font_ko_14);
 LV_FONT_DECLARE(font_ko_20);
 LV_FONT_DECLARE(font_ko_28);
+LV_IMG_DECLARE(home_icon_orca);
+LV_IMG_DECLARE(home_icon_camera);
 
 // 상태줄 높이. 오른쪽 끝 돌리기 버튼을 누르기 쉽게 넉넉히 둔다.
 #define STATUS_H 32
@@ -918,19 +920,19 @@ void ui_layout_status() {
 static void home_icon_event(lv_event_t *e) {
   switch ((intptr_t)lv_event_get_user_data(e)) {
     case 0:
-      view = VIEW_USAGE;
+      view = VIEW_ORCA;
       apply_view();
       break;
     case 1:
-      if (camera_cb) camera_cb();
+      view = VIEW_USAGE;
+      apply_view();
       break;
     case 2:
       view = VIEW_ASK;
       apply_view();
       break;
     case 3:
-      view = VIEW_ORCA;
-      apply_view();
+      if (camera_cb) camera_cb();
       break;
     case 4:
       view = VIEW_SETTINGS;
@@ -941,8 +943,9 @@ static void home_icon_event(lv_event_t *e) {
   }
 }
 
-// 홈 아이콘: 둥근 네모 안에 그림, 아래에 이름
-static lv_obj_t *add_home_icon(intptr_t index, const char *symbol, const char *name, lv_color_t color, bool enabled) {
+// 홈 아이콘: 둥근 네모 안에 흰 기호, 아래에 이름 (2026-12-05 시안 A, S31 홈과 같은 기호와 색).
+// icon 은 LV_SYMBOL 글자나 흰색 alpha 비트맵 (src/home_icons.c, scripts/home_icons.py)
+static lv_obj_t *add_home_icon(intptr_t index, const void *icon, const char *name, lv_color_t color, bool enabled) {
   lv_obj_t *cell = lv_obj_create(home);
   lv_obj_remove_style_all(cell);
   lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
@@ -959,7 +962,15 @@ static lv_obj_t *add_home_icon(intptr_t index, const char *symbol, const char *n
   lv_obj_clear_flag(tile, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(tile, LV_OBJ_FLAG_EVENT_BUBBLE);
   lv_obj_align(tile, LV_ALIGN_TOP_MID, 0, 0);
-  lv_obj_t *sym = add_label(tile, symbol, &lv_font_montserrat_28, enabled ? lv_color_white() : COLOR_DIM);
+  lv_obj_t *sym;
+  if (lv_img_src_get_type(icon) == LV_IMG_SRC_SYMBOL) {
+    sym = add_label(tile, (const char *)icon, &lv_font_montserrat_28, enabled ? lv_color_white() : COLOR_DIM);
+  } else {
+    sym = lv_img_create(tile);
+    lv_img_set_src(sym, icon);
+    lv_obj_set_style_img_recolor(sym, enabled ? lv_color_white() : COLOR_DIM, 0);
+    lv_obj_set_style_img_recolor_opa(sym, LV_OPA_COVER, 0);
+  }
   lv_obj_center(sym);
 
   lv_obj_t *lbl = add_label(cell, name, &font_ko_14, enabled ? lv_color_white() : COLOR_DIM);
@@ -975,11 +986,12 @@ static void build_home() {
   lv_obj_set_style_bg_color(home, COLOR_BG, 0);
   lv_obj_set_style_bg_opa(home, LV_OPA_COVER, 0);
   lv_obj_clear_flag(home, LV_OBJ_FLAG_SCROLLABLE);
-  add_home_icon(0, LV_SYMBOL_LIST, "사용량", COLOR_ACCENT, true);
-  add_home_icon(1, LV_SYMBOL_IMAGE, "카메라", lv_color_hex(0x3A7BD5), true);
-  add_home_icon(2, LV_SYMBOL_AUDIO, "질문", lv_color_hex(0x2E7D5B), true);
-  add_home_icon(3, LV_SYMBOL_EYE_OPEN, "ORCA", lv_color_hex(0x1E6FB8), true);
-  add_home_icon(4, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B6F7A), true);
+  // 순서는 S31 과 같다: ORCA 사용량 질문 / 카메라 설정
+  add_home_icon(0, &home_icon_orca, "ORCA", lv_color_hex(0x2F7FD8), true);
+  add_home_icon(1, LV_SYMBOL_CHARGE, "사용량", lv_color_hex(0xE0A030), true);
+  add_home_icon(2, LV_SYMBOL_AUDIO, "질문", lv_color_hex(0x2E8B5E), true);
+  add_home_icon(3, &home_icon_camera, "카메라", lv_color_hex(0xD97757), true);
+  add_home_icon(4, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B7480), true);
 
   // 설정 화면 (settings.cpp)
   settings_panel = lv_obj_create(lv_scr_act());
@@ -997,7 +1009,7 @@ static void build_home() {
   orcapanel_build(lv_scr_act());
 }
 
-// 홈 아이콘 배치: 가로 화면 3+2, 세로 화면 2+2+1. 덜 찬 마지막 줄은 칸을 넓혀 빈칸 없이. 가로 화면에서는 카메라와 ORCA 자리를 바꾼다.
+// 홈 아이콘 배치: 가로 화면 3+2, 세로 화면 2+2+1, 만든 차례대로. 덜 찬 마지막 줄은 칸을 넓혀 빈칸 없이.
 static void layout_home() {
   int w = display_width(), h = display_height() - STATUS_H;
   lv_obj_set_size(home, w, h);
@@ -1010,11 +1022,10 @@ static void layout_home() {
   int rows = (HOME_ICONS + cols - 1) / cols;
   int cw = w / cols, ch = h / rows;
   for (int i = 0; i < HOME_ICONS; i++) {
-    int slot = cols == 3 && (i == 1 || i == 3) ? 4 - i : i;
-    int in_row = HOME_ICONS - slot / cols * cols < cols ? HOME_ICONS - slot / cols * cols : cols;
+    int in_row = HOME_ICONS - i / cols * cols < cols ? HOME_ICONS - i / cols * cols : cols;
     int rw = w / in_row;  // 덜 찬 줄은 칸을 넓혀 폭을 채운다
     lv_obj_set_size(home_icons[i], rw, 82);
-    lv_obj_set_pos(home_icons[i], (slot % cols) * rw, (slot / cols) * ch + (ch - 82) / 2);
+    lv_obj_set_pos(home_icons[i], (i % cols) * rw, (i / cols) * ch + (ch - 82) / 2);
   }
 }
 
