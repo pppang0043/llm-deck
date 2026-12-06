@@ -111,5 +111,29 @@ def test_split_state_and_button(monkeypatch):
         assert call("GET", "/frame?after=0") == (204, "0")
         view.link_lost()  # 끊기면 모른다
         assert call("GET", "/frame?after=0") == (204, None)
+        assert view.touched_at == 0.0
+        assert call("POST", "/touch", {"x": 1, "y": 2, "down": True})[0] == 204
+        assert view.touched_at > 0  # 바로 뒤 기기 입력은 (미러) 로 센다
     finally:
         server.shutdown()
+
+
+def test_input_kind_counts_only_presses():
+    # S31 (s31-deck companion/mirror.py) 과 같은 규칙. 사용 집계가 두 기기를 같은 말로 센다
+    assert mirror.input_kind({"ask": "start", "mode": "dictate", "orca": "x"}) == "ask:start"
+    assert mirror.input_kind({"ask": "start", "dev_mic": True, "talk": True}) is None
+    assert mirror.input_kind({"orca": "activate", "id": "x"}) == "orca:activate"
+    assert mirror.input_kind({"bot": "answer", "id": "x", "item": 1, "opt": 0}) == "bot:answer"
+    for event in ({"orca": "saved_row"}, {"orca": "layout"}, {"mirror_split": True}, "text", None):
+        assert mirror.input_kind(event) is None
+
+
+def test_input_logged_with_device_or_mirror(monkeypatch, capsys):
+    view, _ = make(monkeypatch)
+    view.on_event({"orca": "activate", "id": "x"})
+    assert "기기 입력 orca:activate (기기)" in capsys.readouterr().out
+    view.touched_at = mirror.time.time()  # 미러 창에서 막 눌렀다
+    view.on_event({"bot": "answer"})
+    assert "기기 입력 bot:answer (미러)" in capsys.readouterr().out
+    view.on_event({"mirror_split": True})
+    assert capsys.readouterr().out == ""
