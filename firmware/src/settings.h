@@ -27,6 +27,10 @@ uint32_t settings_saver_ms();
 bool settings_limit_alerts();
 // 미러링을 시작하면 나눠 쓰기(기기 LCD 는 사용량)로 시작할지 (기본 켬)
 bool settings_mirror_auto_split();
+// 색 신호 (화면 테두리). 끄면 지금처럼 불빛 없음 (docs/VIBE_DEVICE_SPEC.md 4.1)
+bool settings_vibe_light();
+// 예전 홈 (앱 아이콘 5칸). 끄면 결정 먼저 홈과 더보기
+bool settings_classic_home();
 // 미러링 중 PC 에서 고른 ORCA 세션을 따라 기기 화면을 ORCA 로 바꾸고 팝업을 열지 (기본 켬)
 bool settings_mirror_follow_pc();
 

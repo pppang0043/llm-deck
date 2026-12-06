@@ -893,6 +893,9 @@ class Orca:
         chat = (self.state or {}).get("chat") or {}
         handle = self.handles.get(short) if isinstance(short, str) else None
         item = next((i for i in chat.get("items", []) if i["n"] == number), None) if chat.get("id") == short else None
+        if item is None:  # 홈 결정 카드 (vibe.top): 그 봇의 지금 항목에서 찾는다
+            bot = next((b for b in self.bots if isinstance(short, str) and short == "bot_" + b["id"][:8]), None)
+            item = next((i for i in self._bot_items(bot) if i["n"] == number), None) if bot and bot.get("items") else None
         if not handle or not handle.startswith("bot:") or not item or not isinstance(opt, int) or not 0 <= opt < len(item["o"]):
             print(f"[orca] 모르는 결정 답: {short} {number} {opt}")
             self.pending_toast = "결정이 바뀌었습니다\n다시 골라 주세요"

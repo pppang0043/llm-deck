@@ -775,6 +775,11 @@ void orcabot_set(JsonObjectConst orca) {
   redraw();
 }
 
+void orcabot_open(const char *id, int item) {
+  open_bot(id);
+  if (item > 0) bot_dictate(item);
+}
+
 bool orcabot_tabs() { return bot_n > 0; }
 
 bool orcabot_tab_shown() { return tab_bot && bot_n > 0; }

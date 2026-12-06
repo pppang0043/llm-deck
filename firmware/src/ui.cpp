@@ -11,6 +11,7 @@
 #include "history.h"
 #include "mirror.h"
 #include "orcapanel.h"
+#include "vibehome.h"
 #include "pcmic.h"
 #include "pcpanel.h"
 #include "photo.h"
@@ -83,11 +84,14 @@ static uint32_t usage_version = 0;  // last_usage 가 바뀔 때마다 하나씩
 static char wifi_info[48] = "시작 중...";
 
 // 화면 구성: 홈(아이콘) / 사용량 / 정보. 상태줄은 늘 위에 있다. 카메라는 camera_ui 가 위에 덮는다.
-enum View { VIEW_HOME, VIEW_USAGE, VIEW_SETTINGS, VIEW_ASK, VIEW_ORCA };
+enum View { VIEW_HOME, VIEW_USAGE, VIEW_SETTINGS, VIEW_ASK, VIEW_ORCA, VIEW_MORE };
 static View view = VIEW_HOME;  // 켤 때 첫 화면은 홈
 static lv_obj_t *home;
 #define HOME_ICONS 5
 static lv_obj_t *home_icons[HOME_ICONS];
+// 더보기: 결정 먼저 홈에서 카메라·질문·설정을 둔 곳 (docs/VIBE_DEVICE_SPEC.md 3.1). 예전 홈이면 쓰지 않는다
+static lv_obj_t *more, *more_icons[3];
+static bool home_classic() { return settings_classic_home() || !vibehome_seen(); }
 static lv_obj_t *ask_icon_sym;  // 홈의 질문 아이콘 (말할 수 없으면 흐리게)
 static int pc_tile = 0;  // 사용량 화면에서 PC 상태 페이지의 번호 (맨 처음)
 static void update_pc_watch();
@@ -830,10 +834,16 @@ static void rotate_btn_event(lv_event_t *e) {
   if (rotate_cb) rotate_cb();
 }
 
-// 뒤로 가기: 설정의 분류 화면에서는 먼저 목록으로 돌아가고 (아이폰의 뒤로 가기처럼), 나머지는 홈으로
+// 뒤로 가기: 설정의 분류 화면에서는 먼저 목록으로 돌아가고 (아이폰의 뒤로 가기처럼), 나머지는 홈으로.
+// 결정 먼저 홈이면 질문·설정은 더보기로 돌아간다
 static void go_back() {
   if (view == VIEW_HOME) return;
   if (view == VIEW_SETTINGS && settings_back()) return;
+  if (!home_classic() && (view == VIEW_ASK || view == VIEW_SETTINGS)) {
+    view = VIEW_MORE;
+    apply_view();
+    return;
+  }
   ui_show_home();
 }
 
@@ -889,8 +899,14 @@ static void add_usage_mode_btn(lv_obj_t *page, const char *text, lv_align_t alig
 }
 
 static void screen_gesture(lv_event_t *e) {
-  // 어디서든 오른쪽으로 밀면 뒤로
-  if (lv_indev_get_gesture_dir(lv_indev_get_act()) != LV_DIR_RIGHT || view == VIEW_HOME) return;
+  // 어디서든 오른쪽으로 밀면 뒤로. 결정 먼저 홈에서 위로 밀면 신호등, 아래로 밀면 결정
+  lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
+  if (view == VIEW_HOME && !home_classic() && (dir == LV_DIR_TOP || dir == LV_DIR_BOTTOM)) {
+    vibehome_swipe(dir == LV_DIR_TOP);
+    lv_indev_wait_release(lv_indev_get_act());
+    return;
+  }
+  if (dir != LV_DIR_RIGHT || view == VIEW_HOME) return;
   go_back();
   // LVGL 은 밀고 난 뒤 손을 떼도 처음 누른 버튼에 "눌림" 을 보낸다. 버튼 위에서 밀기 시작하면
   // 뒤로 가면서 그 버튼(키워드 입력 등)까지 눌렸다. 손을 뗄 때까지 아무것도 누르지 않게 한다
@@ -917,8 +933,10 @@ void ui_layout_status() {
   layout_status_left();
 }
 
-static void home_icon_event(lv_event_t *e) {
-  switch ((intptr_t)lv_event_get_user_data(e)) {
+static void home_icon_event_index(intptr_t index);
+static void home_icon_event(lv_event_t *e) { home_icon_event_index((intptr_t)lv_event_get_user_data(e)); }
+static void home_icon_event_index(intptr_t index) {
+  switch (index) {
     case 0:
       view = VIEW_ORCA;
       apply_view();
@@ -938,6 +956,13 @@ static void home_icon_event(lv_event_t *e) {
       view = VIEW_SETTINGS;
       apply_view();
       break;
+    case 5:
+      view = VIEW_MORE;
+      apply_view();
+      break;
+    case -1:  // 상태 요약을 처음 받았다: 홈을 결정 먼저로 바꾼다
+      if (view == VIEW_HOME) apply_view();
+      break;
     default:
       break;
   }
@@ -945,8 +970,9 @@ static void home_icon_event(lv_event_t *e) {
 
 // 홈 아이콘: 둥근 네모 안에 흰 기호, 아래에 이름 (2026-12-05 시안 A, S31 홈과 같은 기호와 색).
 // icon 은 LV_SYMBOL 글자나 흰색 alpha 비트맵 (src/home_icons.c, scripts/home_icons.py)
-static lv_obj_t *add_home_icon(intptr_t index, const void *icon, const char *name, lv_color_t color, bool enabled) {
-  lv_obj_t *cell = lv_obj_create(home);
+static lv_obj_t *add_home_icon(intptr_t index, const void *icon, const char *name, lv_color_t color, bool enabled,
+                               lv_obj_t *parent = nullptr, lv_obj_t **slot = nullptr) {
+  lv_obj_t *cell = lv_obj_create(parent ? parent : home);
   lv_obj_remove_style_all(cell);
   lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
@@ -975,6 +1001,10 @@ static lv_obj_t *add_home_icon(intptr_t index, const void *icon, const char *nam
 
   lv_obj_t *lbl = add_label(cell, name, &font_ko_14, enabled ? lv_color_white() : COLOR_DIM);
   lv_obj_align(lbl, LV_ALIGN_BOTTOM_MID, 0, 0);
+  if (slot) {
+    *slot = cell;
+    return tile;
+  }
   home_icons[index] = cell;
   if (index == 2) ask_icon_sym = sym;
   return tile;
@@ -992,6 +1022,15 @@ static void build_home() {
   add_home_icon(2, LV_SYMBOL_AUDIO, "질문", lv_color_hex(0x2E8B5E), true);
   add_home_icon(3, &home_icon_camera, "카메라", lv_color_hex(0xD97757), true);
   add_home_icon(4, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B7480), true);
+  vibehome_build(home, [](int index) { home_icon_event_index(index); });
+  more = lv_obj_create(lv_scr_act());
+  lv_obj_remove_style_all(more);
+  lv_obj_set_style_bg_color(more, COLOR_BG, 0);
+  lv_obj_set_style_bg_opa(more, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(more, LV_OBJ_FLAG_SCROLLABLE);
+  add_home_icon(3, &home_icon_camera, "카메라", lv_color_hex(0xD97757), true, more, &more_icons[0]);
+  add_home_icon(2, LV_SYMBOL_AUDIO, "질문", lv_color_hex(0x2E8B5E), true, more, &more_icons[1]);
+  add_home_icon(4, LV_SYMBOL_SETTINGS, "설정", lv_color_hex(0x6B7480), true, more, &more_icons[2]);
 
   // 설정 화면 (settings.cpp)
   settings_panel = lv_obj_create(lv_scr_act());
@@ -1018,6 +1057,13 @@ static void layout_home() {
   lv_obj_set_pos(settings_panel, 0, STATUS_H);
   askpanel_layout(0, STATUS_H, w, h);
   orcapanel_layout(0, STATUS_H, w, h);
+  vibehome_layout(w, h);
+  lv_obj_set_size(more, w, h);
+  lv_obj_set_pos(more, 0, STATUS_H);
+  for (int i = 0; i < 3; i++) {
+    lv_obj_set_size(more_icons[i], w / 3, 82);
+    lv_obj_set_pos(more_icons[i], i * (w / 3), 16);
+  }
   int cols = w > display_height() ? 3 : 2;
   int rows = (HOME_ICONS + cols - 1) / cols;
   int cw = w / cols, ch = h / rows;
@@ -1045,6 +1091,14 @@ static void apply_view() {
   } else {
     lv_obj_add_flag(home, LV_OBJ_FLAG_HIDDEN);
   }
+  bool classic = home_classic();
+  for (lv_obj_t *icon : home_icons) {
+    if (classic) lv_obj_clear_flag(icon, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(icon, LV_OBJ_FLAG_HIDDEN);
+  }
+  vibehome_show(!classic);
+  if (view == VIEW_MORE) lv_obj_clear_flag(more, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(more, LV_OBJ_FLAG_HIDDEN);
   update_pc_watch();
   askpanel_show(view == VIEW_ASK);
   orcapanel_show(view == VIEW_ORCA);
@@ -1608,6 +1662,8 @@ void ui_show(const char *name) {
     lv_obj_set_tile_id(tiles, 0, pc_tile, LV_ANIM_OFF);
     update_pc_watch();
     return;
+  } else if (strcmp(name, "more") == 0) {
+    view = VIEW_MORE;
   } else if (strcmp(name, "ask") == 0) {
     view = VIEW_ASK;
   } else if (strcmp(name, "orca") == 0) {

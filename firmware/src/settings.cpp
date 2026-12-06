@@ -42,6 +42,7 @@ static bool pickup_wake = true;
 static bool limit_alerts = true;
 // 미러링을 시작하면 나눠 쓰기로 시작하는지, PC 에서 고른 ORCA 세션을 기기가 따라가는지 (둘 다 예전 동작이 기본)
 static bool mirror_auto_split = true;
+static bool vibe_light = true, classic_home = false;
 static bool mirror_follow_pc = true;
 static bool sd_photos = true;
 static bool sd_videos = true;
@@ -86,7 +87,7 @@ static lv_obj_t *wifi_value, *ble_value, *spk_value, *battery_value, *sd_value;
 static lv_obj_t *bright_slider, *bright_value;
 static lv_obj_t *mic_sw;
 static void (*mic_handler)(bool on) = nullptr;
-static lv_obj_t *mir_split_sw, *mir_follow_sw;
+static lv_obj_t *mir_split_sw, *mir_follow_sw, *vibe_light_sw, *classic_home_sw;
 static lv_obj_t *rotate_sw, *restore_sw, *sound_sw, *mirror_sw, *dim_sw, *off_sw, *alert_sw, *sd_sw, *sd_video_sw;
 static lv_obj_t *pickup_sw;
 static lv_obj_t *saver_lbl, *cam_value;
@@ -152,6 +153,8 @@ void settings_init() {
   pickup_wake = prefs.getBool("pickup", true);
   limit_alerts = prefs.getBool("lim_alert", true);
   mirror_auto_split = prefs.getBool("mir_split", true);
+  vibe_light = prefs.getBool("vibe_light", true);
+  classic_home = prefs.getBool("old_home", false);
   mirror_follow_pc = prefs.getBool("mir_follow", true);
   sd_photos = prefs.getBool("sd_photos", true);
   sd_videos = prefs.getBool("sd_videos", true);
@@ -241,6 +244,9 @@ bool settings_pickup_wake() {
 bool settings_limit_alerts() {
   return limit_alerts;
 }
+
+bool settings_vibe_light() { return vibe_light; }
+bool settings_classic_home() { return classic_home; }
 
 bool settings_mirror_auto_split() {
   return mirror_auto_split;
@@ -529,6 +535,16 @@ static void mic_changed(lv_event_t *e) {
 
 void settings_set_mic_handler(void (*handler)(bool on)) {
   mic_handler = handler;
+}
+
+static void vibe_light_changed(lv_event_t *e) {
+  vibe_light = lv_obj_has_state(vibe_light_sw, LV_STATE_CHECKED);
+  prefs.putBool("vibe_light", vibe_light);
+}
+
+static void classic_home_changed(lv_event_t *e) {
+  classic_home = lv_obj_has_state(classic_home_sw, LV_STATE_CHECKED);
+  prefs.putBool("old_home", classic_home);
 }
 
 static void mir_split_changed(lv_event_t *e) {
@@ -862,6 +878,7 @@ static void build_notify(lv_obj_t *parent) {
   mic_sw = add_switch(add_row(p, "마이크", "기기 마이크 소리를 PC로"), mic_is_on(), mic_changed);
   alert_sw = add_switch(add_row(p, "한도 알림", "80%, 90%, 곧 소진, 초기화 때"), limit_alerts, alert_changed);
   sound_sw = add_switch(add_row(p, "마이크 알림음", "켜고 끌 때 소리"), mic_sound, sound_changed);
+  vibe_light_sw = add_switch(add_row(p, "색 신호", "결정·작업 색을 화면 테두리로"), vibe_light, vibe_light_changed);
   add_note(p, "알림음은 블루투스 스피커를 연결해 두었으면 그 스피커로, 아니면 사용 중인 PC의 스피커로 나옵니다.");
   add_button(add_row(p, "마이크 선 진단", "SCK, WS, SD 핀 검사"), "검사", mic_diag_clicked, nullptr);
   mic_diag_label = add_note_label(p, "보드 핀에서 보이는 만큼만 검사합니다. 선이 마이크까지 이어졌는지는 부저로 확인하세요.");
@@ -884,6 +901,7 @@ static void build_display(lv_obj_t *parent) {
   lv_obj_set_height(row, 64);
 
   add_button(add_row(p, "화면 보호기", "배터리일 때 어두운 시계로"), "5분", saver_clicked, &saver_lbl);
+  classic_home_sw = add_switch(add_row(p, "예전 홈", "앱 아이콘 5칸 (끄면 결정 먼저)"), classic_home, classic_home_changed);
   rotate_sw = add_switch(add_row(p, "자동 회전", "기울이면 따라 돌기"), auto_rotate, rotate_changed);
   restore_sw = add_switch(add_row(p, "회전 되돌리기", "손으로 돌려도 5분 뒤 원래대로"), rotate_restore,
                           restore_changed);
