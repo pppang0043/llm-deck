@@ -89,6 +89,7 @@ def test_decision_dictation_item_and_device_result(o):
     assert o.result["v"] is True and o.result["n"] == 7 and o.dictate_item is None  # 기기의 "보내는 중"을 명령으로 푼다
     o.dictate_item = (BOT, 9, time.monotonic(), "기기")  # 사라진 항목: 다른 결정에 답하지 않는다
     assert VoiceCommands().run(o, BOT, "추천") == ("recommend", "결정이 없습니다")
+    assert o.result["v"] is True and o.result["n"] == 9  # 사라진 결정의 받아쓰기도 기기의 기다림을 푼다
 
 
 def test_later_marks_vibe_top(o):

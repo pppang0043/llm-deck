@@ -144,9 +144,9 @@ class VoiceCommands:
     def _done(orca, handle: str, found, kind: str, said: str) -> tuple[str, str]:
         """보내지 않고 끝냈다. 결정 받아쓰기였으면 기기의 "보내는 중"을 실패가 아닌 명령 처리로 푼다."""
         item, orca.dictate_item = orca.dictate_item, None
-        if item and item[0] == handle and found and item[1] == found[1]["n"]:
-            short = "bot_" + found[0]["id"][:8]
-            orca._result(short, item[1], False, said.split("\n")[0][:60], voice=True)
+        if item and item[0] == handle:  # 그 결정이 그사이 사라졌어도 (다른 곳에서 답함) 기다림은 푼다
+            short = next((s for s, h in orca.handles.items() if h == handle), "")
+            orca._result(short, item[1], False, said.split("\n")[0][:60] or "명령을 처리했습니다", voice=True)
         print(f"[voice] {kind}: {said.splitlines()[0] if said else '(무시)'}")
         return kind, said
 
