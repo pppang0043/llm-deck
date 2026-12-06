@@ -97,6 +97,10 @@ class Vibe:
         light = ("wait" if decisions else "fail" if counts["fail"] else "work" if counts["work"]
                  else "done" if done else "off")
         top = max(decisions, key=lambda d: d["waited_s"]) if decisions else None
+        later = getattr(orca, "later", set())  # 음성 "나중에" (voice_command.py)
+        later &= keys
+        if top and top["id"] in later:
+            top = {**top, "later": True}
         return {"v": 1, "at": int(now), "light": light, "sound": sound, "counts": counts, "top": top,
                 "sessions": rows[:MAX_SESSIONS], "focus": False}
 

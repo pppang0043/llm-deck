@@ -14,3 +14,5 @@ void vibehome_show(bool on);
 void vibehome_set(JsonObjectConst vibe);
 bool vibehome_seen();  // 요약을 받은 적이 있다. 옛 도우미(요약 없음)면 예전 홈을 보인다
 void vibehome_swipe(bool up);
+// 말하기 물리 버튼 (BOOT 짧게): 홈에 결정 카드가 보이면 [말로 답]과 같다. 보이지 않으면 false
+bool vibehome_talk();

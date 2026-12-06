@@ -42,6 +42,7 @@ import orca
 import speech
 import stt_chain
 import typer
+import voice_command
 
 # 먼저 찾는 순서. config.toml 의 [assistant] command 로 정하면 그것만 쓴다.
 COMMANDS = ("claude-test", "claude")
@@ -104,6 +105,22 @@ MADE_UP = {"감사합니다", "고맙습니다", "시청해주셔서감사합니
            "다음영상에서만나요", "안녕히계세요", "thankyou", "thanksforwatching", "you"}
 # 이 정도보다 작은 소리만 녹음됐으면 알아듣지 못했을 때 마이크 가까이에서 말하라고 알린다
 QUIET_PEAK = 0.1
+
+
+def _test_text() -> str | None:
+    """시험용 받아쓰기 주입: 환경 변수 VOICE_TEST_TEXT 의 파일에서 첫 줄을 꺼내 받아쓴 글로 쓴다 (합성 목소리를 목소리 확인이
+    거를 때 음성 명령 판단을 기기 녹음으로 시험한다). 변수가 없거나 파일이 비면 None (실사용은 늘 None)."""
+    path = os.environ.get("VOICE_TEST_TEXT")
+    if not path:
+        return None
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if not lines:
+        return None
+    Path(path).write_text("".join(line + "\n" for line in lines[1:]), encoding="utf-8")
+    return lines[0].strip()
 
 
 def _has_speech(pcm) -> bool:
@@ -743,6 +760,8 @@ class Assistant:
         # 음성 인식 모델을 받아 두는 폴더 (설정의 [storage] model_dir). 비우면 Hugging Face 기본 자리(~/.cache/huggingface)
         self.model_dir = str(Path(os.path.expandvars(model_dir)).expanduser()) if model_dir else None
         self.idle_seconds = cfg.get("idle_minutes", 30) * 60
+        # 짧은 음성 명령 5개 (voice_command.py). 끄면 받아 적은 글을 늘 그대로 보낸다
+        self.voice_commands = voice_command.VoiceCommands() if cfg.get("voice_commands", True) is not False else None
         self.command: tuple[str, str] | None = None
         self.session: Session | None = None
         self.model = None  # 음성 인식 모델 (처음 녹음할 때 불러온다)
@@ -1480,7 +1499,10 @@ class Assistant:
                 start = time.monotonic()
                 question = None
                 engine = "ChatGPT"
-                if not _has_speech(pcm):
+                injected = _test_text()
+                if injected is not None:
+                    question, engine = injected, "시험 주입"
+                elif not _has_speech(pcm):
                     # 어느 엔진이든 말이 없는 녹음에서는 없는 말을 지어낸다
                     question, engine = "", "말소리 없음"
                 elif self._chatgpt():
@@ -1557,6 +1579,7 @@ class Assistant:
 
     def _finish_dictation(self, take: _Take, text: str) -> None:
         """받아 적은 글을 PC 의 커서 자리에 입력한다. 결과는 기기 알림으로. (빈 글은 부르는 쪽이 먼저 걸러 낸다)"""
+        raw = text
         if self.orca:
             fixed = orca.fix_slash(text, self.orca.commands(), self.orca.aliases)
             if fixed != text:
@@ -1566,6 +1589,11 @@ class Assistant:
             take.activating.join(ACTIVATE_WAIT_SECONDS)  # ORCA CLI 가 느리면 받아 적기가 먼저 끝날 수 있다
         target = take.orca_target
         try:
+            done = self.voice_commands.run(self.orca, target, raw) if target and self.orca and self.voice_commands else None
+            if done:  # 짧은 음성 명령. S3 는 스피커가 없어 "상태"도 화면에만 보인다
+                self._set("idle", mode="dictate")
+                self.pending_toast = done[1] or None
+                return
             if target:
                 error = self.orca.send_text(target, text)
                 where = "ORCA에 "

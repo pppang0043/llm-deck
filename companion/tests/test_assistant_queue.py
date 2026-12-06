@@ -135,7 +135,7 @@ def test_failed_dictation_is_kept_in_clipboard(a, monkeypatch, copied, note):
 def test_dictation_exception_is_kept_in_clipboard(a, monkeypatch):
     clipboard = []
     monkeypatch.setattr(assistant.orca, "_copy", lambda text: (clipboard.append(text), True)[1])
-    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {},
+    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {}, "bots": [],
                                "send_text": lambda self, target, text: 1 / 0})()
     take = assistant._Take(True, False, True)
     take.orca_target = "term_x"
@@ -155,7 +155,7 @@ def test_successful_dictation_leaves_clipboard_alone(a, monkeypatch):
 def test_popup_record_goes_to_previous_browser(a, monkeypatch):
     """ORCA 팝업의 녹음 버튼은 세션이 아니라 직전에 쓰던 브라우저 입력칸에 넣는다 (ORCA 화면은 건드리지 않는다)."""
     activated, typed = [], []
-    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {},
+    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {}, "bots": [],
                                "activate": lambda self, target: activated.append(target),
                                "send_text": lambda self, target, text: 1 / 0})()
     a.on_event({"ask": "start", "mode": "dictate", "browser": True, "orca": "abc"})
@@ -171,7 +171,7 @@ def test_popup_record_goes_to_previous_browser(a, monkeypatch):
 def test_dictation_waits_for_the_session_lookup(a, monkeypatch):
     """ORCA CLI 가 느려 세션 찾기가 아직 끝나지 않았어도 고른 세션에 넣는다 (예전: 찾지 못했다며 클립보드로)."""
     sent = []
-    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {},
+    a.orca = type("Fake", (), {"commands": lambda self: [], "aliases": {}, "bots": [],
                                "send_text": lambda self, target, text: sent.append((target, text))})()
     take = assistant._Take(True, False, True)
 

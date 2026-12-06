@@ -51,6 +51,7 @@ static bool fresh() { return seen && link_pc_connected() && millis() - got_ms < 
 static JsonObjectConst top() { return fresh() ? last["top"].as<JsonObjectConst>() : JsonObjectConst(); }
 static bool snoozed() {
   JsonObjectConst t = last["top"].as<JsonObjectConst>();
+  if (!t.isNull() && (t["later"] | false)) return true;  // 음성 "나중에" (도우미가 표시한다, companion/voice_command.py)
   return !t.isNull() && later_id[0] && strcmp(later_id, t["id"] | "") == 0;
 }
 
@@ -389,6 +390,12 @@ void vibehome_layout(int w, int h) {
 
 void vibehome_show(bool on) {
   if (box) show(box, on);
+}
+
+bool vibehome_talk() {
+  if (!box || lv_obj_has_flag(box, LV_OBJ_FLAG_HIDDEN) || top().isNull() || show_lights || snoozed()) return false;
+  tap(4);
+  return true;
 }
 
 void vibehome_set(JsonObjectConst vibe) {

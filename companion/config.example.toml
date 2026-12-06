@@ -88,6 +88,7 @@ type = false
 # voice = "Yuna"            # 답 읽어 주기 목소리 (Mac 만. say -v '?' 로 목록). Windows 는 한국어 목소리를 저절로 고른다
 # speak_powershell = false  # Windows: 읽어 주기는 Windows 음성(SAPI)을 바로 부른다. 그게 안 될 때만 true 면 PowerShell 로 읽는다
 #                           # (도우미가 PowerShell 을 띄우는 것을 회사 보안 프로그램이 의심할 수 있어 꺼 둔다)
+# voice_commands = true     # ORCA 받아쓰기의 짧은 음성 명령 5개 (추천, 첫째, 나중에, 멈춰, 상태). false 면 받아 적은 글을 늘 그대로 보낸다
 
 [keywords]
 # ORCA 세션 팝업의 키워드 버튼. 누르면 그 세션에 text 를 입력하고 Enter 를 누른다.
