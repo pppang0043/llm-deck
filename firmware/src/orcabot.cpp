@@ -275,6 +275,16 @@ static void on_decide(lv_event_t *) {
   redraw();
 }
 
+// 연 결정에 받아쓰기로 답하기 (누를 때마다 시작·끝)
+static void item_dictate() {
+  if (send_state == Send::Sending && !dictating_here()) return ui_toast("앞의 답을 보내는 중입니다\n결과를 기다려 주세요", 2500);
+  bool stop = askpanel_dictating() && strcmp(askpanel_dictate_target(), open_id) == 0;
+  int n = chat->items[item_at].n;
+  bot_dictate(n);
+  // 녹음을 끝냈다: 받아 적고 봇에 보낼 때까지 이 결정에서 기다린다 (도우미 결과로 다음 결정)
+  if (stop) send_start(n, DICTATE_SEND_MS);
+}
+
 // 결정 창의 버튼: 0..선택지 수-1 은 답, -1 닫기, -2 다음 결정, -3 받아쓰기로 답하기, -4 자세히/접기
 static void on_option(lv_event_t *e) {
   int opt = (intptr_t)lv_event_get_user_data(e);
@@ -287,12 +297,7 @@ static void on_option(lv_event_t *e) {
     q_open = !q_open;
     decide_n = -2;  // 펼치거나 접으면 창 맨 위부터 (읽던 자리는 다른 글의 자리다)
   } else if (opt == -3 && on_item) {
-    if (send_state == Send::Sending && !dictating_here()) return ui_toast("앞의 답을 보내는 중입니다\n결과를 기다려 주세요", 2500);
-    bool stop = askpanel_dictating() && strcmp(askpanel_dictate_target(), open_id) == 0;
-    int n = chat->items[item_at].n;
-    bot_dictate(n);
-    // 녹음을 끝냈다: 받아 적고 봇에 보낼 때까지 이 결정에서 기다린다 (도우미 결과로 다음 결정)
-    if (stop) send_start(n, DICTATE_SEND_MS);
+    item_dictate();
   } else if (opt == -2) {
     item_at = next_item(item_at + 1);
     q_open = false;
@@ -756,7 +761,9 @@ void orcabot_set(JsonObjectConst orca) {
       result_seen = k;
       int n = r["n"] | 0;
       if (send_state == Send::Sending && n == send_n && strcmp(r["id"] | "", answered_for) == 0) {
-        if (r["ok"] | false) {
+        if (r["v"] | false) {
+          send_state = Send::None;  // 답이 아니라 음성 명령("상태", "나중에", 확인 질문)으로 끝났다. 알림은 도우미 토스트가 보인다
+        } else if (r["ok"] | false) {
           send_state = Send::None;
           if (!answered_has(n) && answered_n < (int)(sizeof(answered) / sizeof(answered[0]))) answered[answered_n++] = n;
           if (item_at >= 0 && item_at < chat->item_count && chat->items[item_at].n == n) {
@@ -773,6 +780,14 @@ void orcabot_set(JsonObjectConst orca) {
     result_first = false;
   }
   redraw();
+}
+
+bool orcabot_talk() {
+  if (!visible || !orcabot_tab_shown() || !open_id[0]) return false;
+  if (!link_pc_connected()) return ui_toast("연결된 PC가 없습니다", 2000), true;
+  item_at >= 0 && item_at < chat->item_count ? item_dictate() : bot_dictate(0);
+  redraw();
+  return true;
 }
 
 void orcabot_open(const char *id, int item) {

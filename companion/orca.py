@@ -669,6 +669,7 @@ class Orca:
         self.open_at: float | None = None  # 봇 고르기를 받은 때. 그 봇의 chat 을 처음 보낼 때 걸린 시간을 기록에 남긴다
         self.dictate_item: tuple[str, int, float, str] | None = None  # (봇 handle, 항목 번호, 누른 때, 어디서: "기기"|"PC 창")
         self.result: dict | None = None  # 마지막 결정 답의 결과 (pending 이 "r" 로 보낸다)
+        self.later: set[str] = set()  # 음성 "나중에"로 미룬 결정 (vibe top.id). 기기 홈이 노랑 점으로 줄인다 (voice_command.py)
         self.result_seq = 0
         # 기기에서 답한 질문 (봇 id, 항목 번호, 질문 eventId). 봇이 답을 처리해 ORCA 항목을 바꿀 때까지 10초 넘게 걸려
         # 그동안 "결정 대기"가 남았다 (2026-11-27 실물). 같은 질문인 동안만 빼고, 새 질문(eventId 가 다름)은 센다
@@ -968,11 +969,12 @@ class Orca:
         else:
             self._wake.set()  # 기기에 보낸 결정 목록에서도 바로 빠지게
 
-    def _result(self, short, number, ok: bool, why: str = "") -> None:
-        """기기에 결정 답의 결과를 알린다. 기기는 받기 전까지 그 항목을 보내는 중으로 둔다."""
+    def _result(self, short, number, ok: bool, why: str = "", voice: bool = False) -> None:
+        """기기에 결정 답의 결과를 알린다. 기기는 받기 전까지 그 항목을 보내는 중으로 둔다.
+        voice: 답이 아니라 음성 명령으로 끝났다 ("v": 기기는 보내는 중만 풀고 실패로 보이지 않는다)"""
         self.result_seq += 1
         self.result = {"id": short if isinstance(short, str) else "", "n": number if isinstance(number, int) else 0,
-                       "ok": ok, "k": self.result_seq, "e": why[:60]}
+                       "ok": ok, "k": self.result_seq, "e": why[:60], **({"v": True} if voice else {})}
         self._wake.set()
 
     def dictation_failed(self, handle: str) -> None:

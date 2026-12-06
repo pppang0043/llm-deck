@@ -32,6 +32,8 @@
 #include "speaker.h"
 #include "video.h"
 #include "mirror.h"
+#include "orcabot.h"
+#include "vibehome.h"
 #include "pins.h"
 #include "ui.h"
 #include "usb_link.h"
@@ -46,6 +48,18 @@ static void set_mic(bool on) {
 
 static void toggle_mic() {
   set_mic(!mic_is_on());
+}
+
+// BOOT 짧게 = 말하기 (docs/VIBE_DEVICE_SPEC.md 5장): 받아쓰기 중이면 끝내고, 아니면 연 봇(보던 결정)이나 홈 결정 카드에 말한다.
+// 말할 곳이 없거나 설정에서 기존 홈을 고르면 예전처럼 기기 마이크를 켜고 끈다
+static void talk_button() {
+  if (settings_classic_home()) return toggle_mic();
+  if (orcabot_talk()) return;
+  if (askpanel_dictating()) {
+    askpanel_release();
+    return;
+  }
+  if (!vibehome_talk()) toggle_mic();
 }
 
 // BOOT 버튼이 눌린 순간을 한 번만 잡아낸다 (떨림 방지 30ms)
@@ -437,7 +451,7 @@ void loop() {
   if (boot_button_pressed()) {
     bool waking = standby.wake();
     display_poke();
-    if (!waking) toggle_mic();
+    if (!waking) talk_button();
   }
   follow_tilt();
   wake_on_pickup();
