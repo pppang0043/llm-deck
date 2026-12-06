@@ -58,6 +58,7 @@ import statusline
 import stale_usage
 import typer
 import sync
+import vibe
 import version
 import crash_watch
 from collectors import COLLECTORS, LIMITS
@@ -569,6 +570,7 @@ class DeviceLoop:
         self.ask = assistant.Assistant(cfg.get("assistant", {}), cfg.get("storage", {}).get("model_dir", ""))
         # ORCA 세션 상태 (10초마다), 기기에서 고른 세션에 받아쓰기
         self.sessions = orca.Orca(cfg.get("orca", {}))
+        self.signal = vibe.Vibe()
         self.ask.orca = self.sessions
         self.sessions.keep_focus = self.ask.cursor_dictation_pending
         # 기기 펌웨어와 버전이 맞는지 (기기가 {"fw_proto"} 로 알려 준다)
@@ -761,6 +763,9 @@ class DeviceLoop:
         orca_state = self.sessions.pending()
         if orca_state:
             extra["orca"] = orca_state
+        summary = self.signal.pending(self.sessions)  # 공통 상태 요약 (docs/VIBE_DEVICE_SPEC.md 6장)
+        if summary:
+            extra["vibe"] = summary
         extra.update(self.sessions.pending_pop_commands() or {})
         pop = self.sessions.pending_pop()
         if pop:  # 고친 키워드 이름은 기기 키워드 목록에도 바로 보이게 함께 보낸다

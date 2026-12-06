@@ -25,5 +25,7 @@ bool orcabot_tabs();
 bool orcabot_tab_shown();
 // ORCA 화면이 보이는지 (보일 때만 그린다)
 void orcabot_show(bool on);
+// 그 봇을 연다 (결정이 있으면 결정 창). item > 0 이면 그 결정에 받아쓰기로 답하기를 시작한다 (홈 결정 카드)
+void orcabot_open(const char *id, int item);
 // 받아쓰기 진행이 바뀌었을 때 등 다시 그린다
 void orcabot_refresh();

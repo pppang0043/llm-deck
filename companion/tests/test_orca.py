@@ -633,6 +633,17 @@ def test_chat_sent_only_for_picked_bot(o, monkeypatch):
     assert "chat" not in o._read()
 
 
+def test_home_card_answer_without_open_chat(o, monkeypatch):
+    # 홈 결정 카드(vibe.top)는 봇 대화를 열지 않고 답한다: 그 봇의 지금 항목에서 찾는다
+    calls = picked_bot(o, monkeypatch, need=1)
+    o.state = o._read()
+    assert "chat" not in o.state
+    o.answer_item("bot_13ee4d72", 2, 0)  # 없는 항목은 그대로 거절
+    assert not any(c[0] == "orchestration" for c in calls)
+    o.answer_item("bot_13ee4d72", 1, 0)
+    assert [c for c in calls if c[0] == "orchestration"] and o.pending_toast == "보냈습니다: A"
+
+
 def test_answer_item_sends_only_current_choice(o, monkeypatch):
     calls = picked_bot(o, monkeypatch, need=1)
     o._read()

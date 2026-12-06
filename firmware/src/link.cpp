@@ -20,6 +20,7 @@
 #include "alerts.h"
 #include "askpanel.h"
 #include "orcapanel.h"
+#include "vibehome.h"
 #include "settings.h"
 #include "battery.h"
 #include "ble_link.h"
@@ -253,7 +254,7 @@ void link_init(void (*set_mic)(bool on)) {
 // 명령이 하나라도 섞였으면 전체를 FIFO 에 보존한다 (촬영 직전 화면 갱신 등).
 static uint32_t snapshot_key(JsonObjectConst doc) {
   static const char *const fields[] = {"services", "updated", "host", "now", "utc_offset", "helper",
-                                      "ask_mic", "keywords", "os", "pc", "orca", "sync_url", "pc_mic", "pop"};
+                                      "ask_mic", "keywords", "os", "pc", "orca", "sync_url", "pc_mic", "pop", "vibe"};
   uint32_t mask = 0;
   for (JsonPairConst item : doc) {
     bool known = false;
@@ -490,6 +491,7 @@ static void apply_owner_state(JsonObjectConst doc, Link from) {
   if (doc["ask_mic"].is<bool>()) askpanel_set_mic(doc["ask_mic"]);
   if (doc["pc_mic"].is<JsonObjectConst>()) pcmic_set(doc["pc_mic"]);
   if (doc["orca"].is<JsonObjectConst>()) orcapanel_set(doc["orca"]);
+  if (doc["vibe"].is<JsonObjectConst>()) vibehome_set(doc["vibe"]);
   if (doc["services"].is<JsonArrayConst>()) {
     JsonArrayConst services = doc["services"];
     ui_set_usage(services);

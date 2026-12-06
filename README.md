@@ -15,6 +15,8 @@ ORCA를 쓰는 PC에서는 Claude·Codex 사용량을 `orca account list --json`
 
 켜면 홈 화면이 나온다. 어느 화면에서든 **오른쪽으로 밀면 홈**으로 돌아온다.
 
+**결정 먼저 홈 (2026-12-06, 바이브코딩 규격 `docs/VIBE_DEVICE_SPEC.md` 3단계, S31 과 같음).** PC 도우미가 `{"vibe":{...}}`(`companion/vibe.py`, s31-deck 과 같은 파일)를 보내면 홈이 바뀐다: 결정이 있으면 가장 오래 기다린 결정 카드(봇·기다린 시간, 질문 2줄, 선택지 2개 + "더보기 +N", 아래 [추천 답] [말로 답] [나중에]), 없으면 세션 신호등 4줄 + "외 N개". 화면 가운데에서 위로 밀면 신호등, 아래로 밀면 결정 (맨 위에서 내리면 전처럼 빠른 설정). 새 결정이 오면 결정 카드로 돌아온다. 되돌릴 수 없는 결정은 길게 눌러 보낸다. 아래 줄 [ORCA] [사용량] [더보기]. 더보기에 카메라·질문·설정이 있고 질문·설정은 뒤로 가면 더보기로. 요약을 60초 넘게 못 받거나 PC 가 끊기면 결정을 숨기고, 5분 넘게 못 받으면(옛 도우미) 아래 아이콘 홈으로 돌아온다. 설정 › 디스플레이 "예전 홈"(NVS `old_home`)으로 아이콘 홈을 고를 수 있다. **색 신호:** 화면 가장자리 4px. 결정 대기 노랑 깜빡임, 작업 중 파랑 숨쉬기, 실패 빨강, 끝 초록 한 번, 듣는 중 보라, '나중에'로 미룬 결정은 왼쪽 위 노랑 점. 설정 › 알림 및 사운드 "색 신호"(NVS `vibe_light`)로 끈다. ATOM Lite RGB LED 는 아직 쓰지 않는다 (모듈 펌웨어에 LED 명령이 없다. 모듈을 붙일 때 같이 넣는다). 코드 `firmware/src/vibehome.cpp`. 미러 사진 `~/.orca/bots/iot/reports/vibe-device/step3/s3_*.png`.
+
 홈 아이콘은 색을 채운 둥근 네모 안에 흰 기호이고 순서는 S31 과 같다: 가로 화면 ORCA·사용량·질문 / 카메라·설정, 세로 화면 ORCA·사용량 / 질문·카메라 / 설정. ORCA 로고와 카메라 그림은 흰색 alpha 비트맵(`firmware/src/home_icons.c`)이고 `uv run firmware/scripts/home_icons.py --size 26 --out firmware/src/home_icons.c orca camera`(firmware 폴더에서는 `uv run scripts/home_icons.py ...`)로 다시 만든다. 원본은 `firmware/scripts/home_icons/` (2026-12-05 시안 A).
 
 | 아이콘 | 하는 일 |
