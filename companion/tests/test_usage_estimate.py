@@ -82,3 +82,30 @@ def test_stale_or_expired_limit_cannot_be_converted(scoped):
     pages[0]["bars"][0]["resets"] = usage_estimate.time.time() - 1
     assert usage_estimate.collect(pages, data)["table"][1][1] == "환산불가"
 
+
+
+def test_claude_session_owner_scopes_logs_to_selected_org(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(usage_estimate.time, "time", lambda: now)
+    monkeypatch.setattr(api_cost, "_cache", {})
+    monkeypatch.setattr(usage_estimate, "_scope_cache", {})
+    root = tmp_path / "home" / "projects" / "proj"
+    root.mkdir(parents=True)
+    data = {"claude": {"activeAccountId": "a", "accounts": [
+        {"id": "a", "home": str(tmp_path / "home"), "organizationUuid": "org-a"},
+        {"id": "b", "organizationUuid": "org-b"}]}}
+    pages = [{"name": "Claude a", "estimate_source": {"provider": "claude", "as_of": now, "title": "Claude"},
+              "bars": [{"label": "5시간", "resets": now + 3600, "pct": 50}]}]
+
+    def log(path, owner, msg_id):
+        lines = [{"type": "session-owner", "organizationUuid": owner}] if owner else []
+        lines.append({"type": "assistant", "requestId": "r", "timestamp": datetime.fromtimestamp(now - 60, timezone.utc).isoformat(),
+                      "message": {"id": msg_id, "model": "claude-sonnet-4-6", "usage": {"input_tokens": 1_000_000}}})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+    log(root / "s1.jsonl", "org-a", "m1")
+    log(root / "s1" / "subagents" / "agent-1.jsonl", None, "m2")  # 본 세션의 조직을 따른다
+    log(root / "s2.jsonl", "org-b", "m3")
+    log(root / "s3.jsonl", None, "m4")  # 주인 모르는 로그는 넣지 않는다
+    assert usage_estimate.collect(pages, data)["table"][1][1] == "$6.00"

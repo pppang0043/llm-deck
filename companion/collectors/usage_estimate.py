@@ -13,14 +13,39 @@ DURATIONS = {"5시간": 5 * 3600, "주간": 7 * 86400}
 _scope_cache = {}
 
 
-def account_files(root, state):
+# 로그 신원과 맞출 ORCA 계정 필드. Claude 는 로그의 session-owner 줄에 조직 id 를 남긴다.
+IDENTITY_KEYS = {"codex": ("providerAccountId", "workspaceAccountId"), "claude": ("organizationUuid",)}
+
+
+def _codex_owner(stream):
+    for line in stream:
+        entry = json.loads(line)
+        if entry.get("type") == "session_meta":
+            meta = entry.get("payload") or {}
+            return meta.get("creator_account_id") if meta.get("account_scoped") is True else None
+    return None
+
+
+def _claude_owner(stream):
+    """session-owner 줄의 조직 id. 로그 앞쪽에 한 번 적힌다."""
+    # shortcut: 첫 session-owner 만 본다. 한 파일에 계정이 섞이는 경우가 보이면 전부 읽어 둘 이상이면 None 으로.
+    for line in stream:
+        if '"session-owner"' in line:
+            entry = json.loads(line)
+            if entry.get("type") == "session-owner":
+                return entry.get("organizationUuid")
+    return None
+
+
+def account_files(root, state, provider="codex"):
+    keys = IDENTITY_KEYS[provider]
     active = (state.get("activeAccountIdsByRuntime") or {}).get("host", state.get("activeAccountId"))
     account = next((a for a in state.get("accounts") or [] if active and a.get("id") == active), {})
-    identities = {account.get("providerAccountId"), account.get("workspaceAccountId")} - {None, ""}
+    identities = {account.get(key) for key in keys} - {None, ""}
     # 여러 조직 항목이 같은 provider id를 공유하면 그 id만으로 선택 조직을 특정할 수 없다.
     for other in state.get("accounts") or []:
         if other.get("id") != active:
-            identities -= {other.get("providerAccountId"), other.get("workspaceAccountId")}
+            identities -= {other.get(key) for key in keys}
     if not identities:
         return []
     paths = []
@@ -30,15 +55,11 @@ def account_files(root, state):
             stamp = (stat.st_mtime_ns, stat.st_size)
             cached = _scope_cache.get(path)
             if not cached or cached[0] != stamp:
-                identity = None
-                with path.open(encoding="utf-8", errors="replace") as stream:
-                    for line in stream:
-                        entry = json.loads(line)
-                        if entry.get("type") == "session_meta":
-                            meta = entry.get("payload") or {}
-                            if meta.get("account_scoped") is True:
-                                identity = meta.get("creator_account_id")
-                            break
+                # Claude 서브에이전트 로그(<세션>/subagents/*.jsonl)에는 session-owner 가 없어 본 세션 로그를 본다.
+                source = path.parent.parent.with_suffix(".jsonl") \
+                    if provider == "claude" and path.parent.name == "subagents" else path
+                with source.open(encoding="utf-8", errors="replace") as stream:
+                    identity = (_claude_owner if provider == "claude" else _codex_owner)(stream)
                 cached = (stamp, identity)
                 _scope_cache[path] = cached
             if cached[1] in identities:
@@ -94,10 +115,9 @@ def collect(pages: list, data: dict | None) -> dict | None:
         root = home / ("projects" if provider == "claude" else "sessions") if home else None
         reader = api_cost._read_claude if provider == "claude" else api_cost._read_codex
         # 프로필 logs가 공용 폴더 symlink일 수 있어 경로만으로 계정을 판별하지 않는다.
-        # Claude 로그에는 대응하는 계정 provenance가 없어 % 환산에 사용하지 않는다.
         records = None
-        if provider == "codex" and root and root.is_dir():
-            paths = account_files(root, data.get("codex") or {})
+        if root and root.is_dir():
+            paths = account_files(root, data.get(provider) or {}, provider)
             if paths:
                 records = api_cost._records(root, reader, paths=paths)
         values = {}
