@@ -172,8 +172,9 @@ static void follow_tilt() {
 #define CPU_SAVE_MHZ 80
 #define DEEP_SLEEP_AFTER_MS (20 * 60 * 1000UL)
 
-static void deep_sleep() {
-  Serial.println("[power] deep sleep (BOOT button wakes)");
+// motion: 들어 올려 깨우기 설정을 따를지. 빠른 설정의 전원 버튼은 일부러 끈 것이라 BOOT 버튼으로만 깨운다
+static void deep_sleep(bool motion = true) {
+  Serial.println(motion ? "[power] deep sleep (BOOT button wakes)" : "[power] off by user (BOOT button wakes)");
   Serial.flush();
   display_set_brightness(0);
   camera_stop();
@@ -182,7 +183,7 @@ static void deep_sleep() {
   rtc_gpio_pulldown_dis((gpio_num_t)BTN_BOOT);
   esp_sleep_enable_ext0_wakeup((gpio_num_t)BTN_BOOT, 0);
   // 들어 올려 깨우기: 센서가 움직임을 느끼면 INT1(GPIO3)을 HIGH 로 올린다 (센서가 직접 내보내므로 당김 저항은 쓰지 않는다)
-  if (settings_pickup_wake() && imu_wake_on_motion()) {
+  if (motion && settings_pickup_wake() && imu_wake_on_motion()) {
     esp_sleep_enable_ext1_wakeup(1ULL << IMU_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
     Serial.println("[power] motion also wakes");
     Serial.flush();
@@ -391,7 +392,7 @@ void setup() {
   gallery_init();
   mem_log("camera_ui");
   saver_init();
-  quickpanel_init(enter_standby, start_usb_drive);
+  quickpanel_init(enter_standby, start_usb_drive, [] { deep_sleep(false); });
   ui_set_home_actions(camera_ui_show);
   imu_init();
   battery_init();

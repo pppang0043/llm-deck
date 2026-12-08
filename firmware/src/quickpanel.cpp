@@ -13,6 +13,7 @@ LV_FONT_DECLARE(font_ko_20);
 struct QuickPanel {
   lv_disp_t *display = nullptr;
   lv_obj_t *overlay = nullptr, *sheet = nullptr, *handle = nullptr;
+  lv_obj_t *power = nullptr, *power_dialog = nullptr;
   lv_obj_t *title = nullptr, *close = nullptr, *sleep = nullptr, *drive = nullptr, *pc = nullptr, *hint = nullptr;
   lv_obj_t *sleep_name = nullptr, *sleep_detail = nullptr, *drive_name = nullptr, *drive_detail = nullptr;
   lv_obj_t *pc_name = nullptr, *pc_detail = nullptr;
@@ -25,6 +26,7 @@ struct QuickPanel {
 static QuickPanel panels[2];  // 원래 화면과 미러링 중 기기 화면은 서로 다른 LVGL 디스플레이
 static void (*on_sleep)() = nullptr;
 static void (*on_drive)() = nullptr;
+static void (*on_power)() = nullptr;
 static CompletionInbox *inbox = nullptr;  // PSRAM
 static lv_timer_t *banner_timer = nullptr;
 // 떠 있는 팝업이 결정 대기다: S31 급함 배너처럼 누르거나 풀릴 때까지 남고, 저절로 내려가는 알림이 덮지 않는다
@@ -40,8 +42,14 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
   return l;
 }
 
+static void close_power_dialog(QuickPanel &p) {
+  if (p.power_dialog) lv_obj_del(p.power_dialog);
+  p.power_dialog = nullptr;
+}
+
 static void close(QuickPanel &p) {
   p.open = false;
+  close_power_dialog(p);
   if (p.overlay) lv_obj_add_flag(p.overlay, LV_OBJ_FLAG_HIDDEN);
   if (p.notice_text) lv_label_set_text(p.notice_text, "새 알림이 없습니다");
 }
@@ -67,6 +75,59 @@ static void sleep_clicked(lv_event_t *) {
 static void drive_clicked(lv_event_t *) {
   for (QuickPanel &p : panels) close(p);
   if (on_drive) on_drive();
+}
+
+static void power_cancel_clicked(lv_event_t *e) { close_power_dialog(*(QuickPanel *)lv_event_get_user_data(e)); }
+
+static void power_confirm_clicked(lv_event_t *) {
+  if (on_power) on_power();
+}
+
+static lv_obj_t *dialog_button(lv_obj_t *parent, const char *text, uint32_t color, lv_event_cb_t cb, QuickPanel *p) {
+  lv_obj_t *b = lv_btn_create(parent);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_set_style_pad_hor(b, 14, 0);
+  lv_obj_set_style_pad_ver(b, 6, 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
+  lv_obj_center(label(b, text, &font_ko_14, 0xFFFFFF));
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, p);
+  return b;
+}
+
+// 잘못 눌러 꺼지지 않게 한 번 묻는다. 패널을 닫고 맨 위 층 전체를 덮어 뒤의 화면이 눌리지 않게 한다
+static void power_clicked(lv_event_t *e) {
+  QuickPanel &p = *(QuickPanel *)lv_event_get_user_data(e);
+  close(p);
+  p.power_dialog = lv_obj_create(lv_disp_get_layer_top(p.display));
+  lv_obj_remove_style_all(p.power_dialog);
+  lv_obj_add_flag(p.power_dialog, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(p.power_dialog, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_size(p.power_dialog, lv_pct(100), lv_pct(100));
+  lv_obj_set_style_bg_color(p.power_dialog, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(p.power_dialog, LV_OPA_60, 0);
+  lv_obj_t *box = lv_obj_create(p.power_dialog);
+  lv_obj_remove_style_all(box);
+  lv_obj_set_size(box, lv_pct(90), LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_color(box, lv_color_hex(0x1C232B), 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(box, 10, 0);
+  lv_obj_set_style_pad_all(box, 14, 0);
+  lv_obj_set_style_pad_row(box, 8, 0);
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_center(box);
+  label(box, "끌까요?", &font_ko_20, 0xFFFFFF);
+  lv_obj_t *note = label(box, "다시 켜려면 BOOT 버튼", &font_ko_14, 0x8A939E);
+  lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(note, lv_pct(100));
+  lv_obj_t *row = lv_obj_create(box);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 10, 0);
+  dialog_button(row, "취소", 0x4A5560, power_cancel_clicked, &p);  // 끄기(빨강)와 헷갈리지 않게 회색
+  dialog_button(row, "끄기", 0xD8433A, power_confirm_clicked, &p);
 }
 
 static void show_pc(QuickPanel &p) {
@@ -106,8 +167,14 @@ static void layout(QuickPanel &p) {
   lv_obj_set_size(p.notices, w - 40 - button_w - 8, column_h);
   lv_obj_set_pos(p.notices, 12, 56);
   lv_obj_set_width(p.notice_text, lv_pct(100));
-  lv_obj_set_size(p.sleep, button_w, button_h);
+  // 절전 모드 줄 오른쪽 끝에 전원 버튼 (S31 과 같은 자리). 세로 화면은 폭이 좁아 작게 두고 절전 설명을 숨긴다
+  int power_w = narrow ? 40 : button_h;
+  lv_obj_set_size(p.sleep, button_w - power_w - 6, button_h);
   lv_obj_set_pos(p.sleep, button_x, 56);
+  lv_obj_set_size(p.power, power_w, button_h);
+  lv_obj_set_pos(p.power, button_x + button_w - power_w, 56);
+  if (narrow) lv_obj_add_flag(p.sleep_detail, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_clear_flag(p.sleep_detail, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_size(p.drive, button_w, button_h);
   lv_obj_set_pos(p.drive, button_x, 56 + button_h + 8);
   lv_obj_set_size(p.pc, button_w, button_h);
@@ -117,7 +184,7 @@ static void layout(QuickPanel &p) {
     lv_obj_set_pos(name, 8, narrow ? 5 : 3);
   }
   for (lv_obj_t *detail : {p.sleep_detail, p.drive_detail, p.pc_detail}) {
-    lv_obj_set_width(detail, button_w - 16);
+    lv_obj_set_width(detail, (detail == p.sleep_detail ? button_w - power_w - 6 : button_w) - 16);
     lv_obj_set_pos(detail, 8, narrow ? 24 : 27);
   }
   lv_obj_set_pos(p.hint, 12, 56 + column_h + 8);
@@ -154,7 +221,6 @@ static void build(QuickPanel &p) {
   lv_obj_t *x = label(p.close, "X", &font_ko_14, 0x8A939E);
   lv_obj_center(x);
   lv_obj_add_event_cb(p.close, close_clicked, LV_EVENT_CLICKED, &p);
-
   p.notices = lv_obj_create(p.sheet);
   lv_obj_remove_style_all(p.notices);
   lv_obj_set_scroll_dir(p.notices, LV_DIR_VER);
@@ -180,9 +246,19 @@ static void build(QuickPanel &p) {
   lv_obj_set_style_bg_color(p.sleep, lv_color_hex(0x34564E), LV_STATE_PRESSED);
   lv_obj_set_style_radius(p.sleep, 8, 0);
   p.sleep_name = label(p.sleep, "절전 모드", &font_ko_20, 0xB8E0CD);
-  p.sleep_detail = label(p.sleep, "화면 끄기 / 연결 유지", &font_ko_14, 0xB3C4BE);
+  p.sleep_detail = label(p.sleep, "화면만 끄기", &font_ko_14, 0xB3C4BE);
   lv_label_set_long_mode(p.sleep_detail, LV_LABEL_LONG_WRAP);
   lv_obj_add_event_cb(p.sleep, sleep_clicked, LV_EVENT_CLICKED, nullptr);
+  // 전원 끄기: 절전 모드 오른쪽의 빨간 정사각 버튼 (S31 과 같은 자리·색·아이콘)
+  p.power = lv_btn_create(p.sheet);
+  lv_obj_remove_style_all(p.power);
+  lv_obj_clear_flag(p.power, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(p.power, lv_color_hex(0xD8433A), 0);
+  lv_obj_set_style_bg_color(p.power, lv_color_hex(0xB8352B), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(p.power, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(p.power, 8, 0);
+  lv_obj_center(label(p.power, LV_SYMBOL_POWER, &lv_font_montserrat_20, 0xFFFFFF));
+  lv_obj_add_event_cb(p.power, power_clicked, LV_EVENT_CLICKED, &p);
 
   p.drive = lv_btn_create(p.sheet);
   lv_obj_remove_style_all(p.drive);
@@ -212,8 +288,9 @@ static void build(QuickPanel &p) {
   lv_obj_add_flag(p.overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
-void quickpanel_init(void (*sleep_handler)(), void (*drive_handler)()) {
+void quickpanel_init(void (*sleep_handler)(), void (*drive_handler)(), void (*power_handler)()) {
   on_sleep = sleep_handler;
+  on_power = power_handler;
   on_drive = drive_handler;
   void *memory = ps_malloc(sizeof(CompletionInbox));
   if (memory) inbox = new (memory) CompletionInbox();
