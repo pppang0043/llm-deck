@@ -10,6 +10,7 @@ LLM Deck 기기에 사용량을 보내고, 기기와 PC 를 이어 주는 프로
 ---------
   install.cmd    설치 (고친 뒤 다시 켤 때도 이것)
   uninstall.cmd  제거
+  update.cmd     GitHub 의 최신 버전으로 바꾼다 (설정은 그대로). INSTALL.txt 6 참고
   config.cmd     설정(app\config.toml)을 메모장으로 연다. 고친 뒤 install.cmd 다시 실행
   INSTALL.txt    설치 방법 (용량이 적을 때, 음성 인식 모델, 회사 PC)
   mirror.cmd     기기 화면을 작은 창으로 보고 눌러서 조작 (USB·Wi-Fi 연결일 때)

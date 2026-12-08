@@ -6,7 +6,7 @@ git 이 아는 companion 파일(커밋 전 새 파일 포함, .gitignore 에 든
 토큰 같은 비밀 값은 넣지 않는다.
 
 풀었을 때 맨 위에는 누를 파일과 README 만 두고, 도우미 코드는 app 폴더에 넣는다.
-    llm-deck-companion/  install.cmd  uninstall.cmd  mirror.cmd  config.cmd  README.txt  INSTALL.txt  app/
+    llm-deck-companion/  install.cmd  uninstall.cmd  update.cmd  mirror.cmd  config.cmd  README.txt  INSTALL.txt  app/
 음성 인식(Whisper) 모델은 넣지 않는다. 받는 방법은 INSTALL.txt 에 적어 두었다.
 Windows 설치(install.py)는 uv 없이 pip 로 부품을 까므로, 먼저 uv.lock 으로 requirements.txt 를 새로 만든다.
 """
@@ -18,9 +18,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "dist" / "llm-deck-companion-windows.zip"
-TOP = ("install.cmd", "uninstall.cmd", "mirror.cmd", "config.cmd", "README.txt", "INSTALL.txt")
+TOP = ("install.cmd", "uninstall.cmd", "update.cmd", "mirror.cmd", "config.cmd", "README.txt", "INSTALL.txt")
 # Windows 에서 쓰지 않는 것 (Mac 설치, 이 Mac 에서만 돌리는 도구, 테스트)
-SKIP = ("companion/macos/", "companion/windows/make_zip.py", "companion/windows/pack_model.py", "companion/tests/")
+SKIP = ("companion/macos/", "companion/windows/make_zip.py", "companion/windows/make_release.py", "companion/windows/pack_model.py",
+        "companion/tests/")
 
 
 def export_requirements() -> None:
@@ -90,7 +91,7 @@ def main() -> None:
     check_no_token(OUT)
     # 회사 보안 프로그램이 막는 exe 같은 실행 파일은 넣지 않는다 (누르는 .cmd 만. PowerShell 스크립트도 넣지 않는다)
     with zipfile.ZipFile(OUT) as z:
-        allowed = {"install.cmd", "uninstall.cmd", "mirror.cmd", "config.cmd", "orca.cmd"}
+        allowed = {"install.cmd", "uninstall.cmd", "update.cmd", "mirror.cmd", "config.cmd", "orca.cmd"}
         runnable = [n for n in z.namelist()
                     if n.lower().endswith((".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".com", ".scr", ".msi"))
                     and n.rsplit("/", 1)[-1] not in allowed]
