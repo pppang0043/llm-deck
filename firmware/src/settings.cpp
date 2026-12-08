@@ -582,6 +582,7 @@ static void power_clicked(lv_event_t *e) {
   lv_obj_set_style_border_width(row, 0, 0);
   lv_obj_t *off = add_button(row, "끄기", power_confirm_clicked, nullptr, true);
   lv_obj_t *cancel = add_button(row, "취소", power_cancel_clicked, nullptr);
+  lv_obj_set_style_bg_color(cancel, lv_color_hex(0x4A5560), 0);  // 끄기(빨강)와 헷갈리지 않게 회색
   lv_obj_align_to(cancel, off, LV_ALIGN_OUT_LEFT_MID, -10, 0);
 }
 
