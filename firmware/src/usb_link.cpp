@@ -142,6 +142,10 @@ void usb_link_loop() {
   // 다시 붙인 뒤 PC 가 처음 보내면 남긴다 (얼마 만에 살아났는지)
   static bool waiting_pc = false;
   static uint32_t talk_ms = 0;
+  // 마지막으로 받았거나 USB 신호(SOF)가 없던 때. PC 가 잠들어 USB 가 멈춘 (suspend) 동안에는 2분을 세지 않는다.
+  // 그때 D+ 풀업을 떼면 PC 는 케이블이 빠졌다 꽂힌 것으로 보고 깨어난다 (2026-12-08 Mac 덮개를 닫은 73분에 ATC1.USBWakeup 23번)
+  static uint32_t quiet_ms = 0;
+  if (!Serial.isPlugged()) quiet_ms = millis();
   if (Serial.available()) {
     rx_ms = millis() ? millis() : 1;
     if (waiting_pc) {
@@ -151,12 +155,13 @@ void usb_link_loop() {
     if (!talk_ms) talk_ms = millis() ? millis() : 1;
     armed = seen_pc = true;
     retry_gap = RX_GAP_MS;
+    quiet_ms = millis();
   }
   const char *why = nullptr;
   // USB 드라이브 중에는 USB 가 저장장치 쪽이라 시리얼로 오는 것이 없다. 여기서 다시 붙이면 복사 중인 카드가 끊긴다
   if (usb_drive_active()) {
     armed = seen_pc = false;
-  } else if (armed && millis() - rx_ms > RX_GAP_MS) {
+  } else if (armed && millis() - quiet_ms > RX_GAP_MS) {
     why = "nothing from the PC for 2 minutes";
   } else if (!armed && seen_pc && Serial.isPlugged() && millis() - retry_ms > retry_gap) {
     why = "still nothing from the PC";
