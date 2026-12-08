@@ -246,7 +246,7 @@ static void build(QuickPanel &p) {
   lv_obj_set_style_bg_color(p.sleep, lv_color_hex(0x34564E), LV_STATE_PRESSED);
   lv_obj_set_style_radius(p.sleep, 8, 0);
   p.sleep_name = label(p.sleep, "절전 모드", &font_ko_20, 0xB8E0CD);
-  p.sleep_detail = label(p.sleep, "화면 끄기 / 연결 유지", &font_ko_14, 0xB3C4BE);
+  p.sleep_detail = label(p.sleep, "화면만 끄기", &font_ko_14, 0xB3C4BE);
   lv_label_set_long_mode(p.sleep_detail, LV_LABEL_LONG_WRAP);
   lv_obj_add_event_cb(p.sleep, sleep_clicked, LV_EVENT_CLICKED, nullptr);
   // 전원 끄기: 절전 모드 오른쪽의 빨간 정사각 버튼 (S31 과 같은 자리·색·아이콘)
