@@ -395,6 +395,7 @@ static lv_obj_t *add_link_switch(lv_obj_t *row, Link link) {
 // ---- 화면 이동 ----
 
 static void refresh_page();
+static void close_power_dialog();
 
 static void show_page(Page page) {
   for (int i = 0; i < PAGE_COUNT; i++) {
@@ -412,6 +413,7 @@ static void show_page(Page page) {
   disarm(sd_format_btn);
   disarm(spk_forget_btn);
   disarm(hits_clear_btn);
+  close_power_dialog();
   refresh_page();
 }
 
@@ -535,6 +537,52 @@ static void mic_changed(lv_event_t *e) {
 
 void settings_set_mic_handler(void (*handler)(bool on)) {
   mic_handler = handler;
+}
+
+// 전원 끄기: 잘못 눌러 꺼지지 않게 확인 창을 띄운다 (설정 화면 안에 두어 설정을 벗어나면 함께 가려진다)
+static void (*power_off_handler)() = nullptr;
+static lv_obj_t *settings_root, *power_dialog;
+
+void settings_set_power_off_handler(void (*handler)()) {
+  power_off_handler = handler;
+}
+
+static void close_power_dialog() {
+  if (power_dialog) lv_obj_del(power_dialog);
+  power_dialog = nullptr;
+}
+
+static void power_cancel_clicked(lv_event_t *e) {
+  close_power_dialog();
+}
+
+static void power_confirm_clicked(lv_event_t *e) {
+  if (power_off_handler) power_off_handler();
+}
+
+static void power_clicked(lv_event_t *e) {
+  close_power_dialog();
+  power_dialog = lv_obj_create(settings_root);
+  lv_obj_remove_style_all(power_dialog);
+  lv_obj_add_flag(power_dialog, LV_OBJ_FLAG_IGNORE_LAYOUT);
+  lv_obj_add_flag(power_dialog, LV_OBJ_FLAG_CLICKABLE);  // 뒤의 설정 목록이 눌리지 않게
+  lv_obj_set_size(power_dialog, lv_pct(100), lv_pct(100));
+  lv_obj_set_style_bg_color(power_dialog, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(power_dialog, LV_OPA_80, 0);
+  lv_obj_t *box = add_group(power_dialog);
+  lv_obj_set_width(box, lv_pct(90));
+  lv_obj_set_style_pad_all(box, 14, 0);
+  lv_obj_set_style_pad_row(box, 8, 0);
+  lv_obj_center(box);
+  add_label(box, "기기를 끌까요?", &font_ko_20, lv_color_white());
+  lv_obj_t *note = add_label(box, "BOOT 버튼을 누르면 다시 켜집니다", &font_ko_14, COLOR_DIM);
+  lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(note, lv_pct(100));
+  lv_obj_t *row = add_row(box, "", nullptr);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_t *off = add_button(row, "끄기", power_confirm_clicked, nullptr, true);
+  lv_obj_t *cancel = add_button(row, "취소", power_cancel_clicked, nullptr);
+  lv_obj_align_to(cancel, off, LV_ALIGN_OUT_LEFT_MID, -10, 0);
 }
 
 static void vibe_light_changed(lv_event_t *e) {
@@ -769,6 +817,13 @@ static void build_list(lv_obj_t *parent) {
   add_menu(g, LV_SYMBOL_SD_CARD, 0x6B7280, "SD 카드", PAGE_SD, &sd_value, 34);
   add_menu(g, LV_SYMBOL_SETTINGS, 0x6B7280, "일반", PAGE_GENERAL, nullptr);
   add_menu(g, LV_SYMBOL_FILE, 0x4C8C6A, "정보", PAGE_INFO, nullptr);
+
+  // 맨 아래: 전원 끄기 (S31 과 같은 자리·문구)
+  lv_obj_t *power = add_menu(add_group(p), LV_SYMBOL_POWER, 0xE0483C, "전원 끄기", PAGE_LIST, nullptr);
+  lv_obj_add_flag(power, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_color(power, COLOR_LINE, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(power, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_event_cb(power, power_clicked, LV_EVENT_CLICKED, NULL);
 }
 
 static void build_wifi(lv_obj_t *parent) {
@@ -1017,6 +1072,7 @@ void settings_set_info(const char *text) {
 }
 
 void settings_build(lv_obj_t *parent) {
+  settings_root = parent;
   lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
   build_list(parent);
   build_wifi(parent);

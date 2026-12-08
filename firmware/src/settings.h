@@ -65,6 +65,8 @@ void settings_open(const char *name);
 
 // 설정 > 알림 및 사운드 > 마이크 스위치를 눌렀을 때 부를 함수 (main.cpp 의 set_mic)
 void settings_set_mic_handler(void (*handler)(bool on));
+// 설정 맨 아래 "전원 끄기"를 확인했을 때 부를 함수 (main.cpp 의 깊은 잠, BOOT 버튼으로 다시 켠다)
+void settings_set_power_off_handler(void (*handler)());
 
 // 설정 > 정보 화면이 보이는지, 그 내용 (main.cpp 가 채운다)
 bool settings_info_visible();

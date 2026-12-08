@@ -172,8 +172,9 @@ static void follow_tilt() {
 #define CPU_SAVE_MHZ 80
 #define DEEP_SLEEP_AFTER_MS (20 * 60 * 1000UL)
 
-static void deep_sleep() {
-  Serial.println("[power] deep sleep (BOOT button wakes)");
+// motion: 들어 올려 깨우기 설정을 따를지. 설정 > 전원 끄기는 일부러 끈 것이라 BOOT 버튼으로만 깨운다
+static void deep_sleep(bool motion = true) {
+  Serial.println(motion ? "[power] deep sleep (BOOT button wakes)" : "[power] off by settings (BOOT button wakes)");
   Serial.flush();
   display_set_brightness(0);
   camera_stop();
@@ -182,7 +183,7 @@ static void deep_sleep() {
   rtc_gpio_pulldown_dis((gpio_num_t)BTN_BOOT);
   esp_sleep_enable_ext0_wakeup((gpio_num_t)BTN_BOOT, 0);
   // 들어 올려 깨우기: 센서가 움직임을 느끼면 INT1(GPIO3)을 HIGH 로 올린다 (센서가 직접 내보내므로 당김 저항은 쓰지 않는다)
-  if (settings_pickup_wake() && imu_wake_on_motion()) {
+  if (motion && settings_pickup_wake() && imu_wake_on_motion()) {
     esp_sleep_enable_ext1_wakeup(1ULL << IMU_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
     Serial.println("[power] motion also wakes");
     Serial.flush();
@@ -399,6 +400,7 @@ void setup() {
   prefs.remove("rot_offset");  // 예전 펌웨어가 저장한 버튼 횟수 (어긋난 채 남아 있으면 계속 틀린 방향이 된다)
   settings_init();
   settings_set_mic_handler(set_mic);
+  settings_set_power_off_handler([] { deep_sleep(false); });
   history_init();
   delay(50);  // 센서가 첫 값을 낼 때까지 잠깐 기다린다
   int start = imu_rotation();
