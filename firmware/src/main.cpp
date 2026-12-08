@@ -172,9 +172,9 @@ static void follow_tilt() {
 #define CPU_SAVE_MHZ 80
 #define DEEP_SLEEP_AFTER_MS (20 * 60 * 1000UL)
 
-// motion: 들어 올려 깨우기 설정을 따를지. 설정 > 전원 끄기는 일부러 끈 것이라 BOOT 버튼으로만 깨운다
+// motion: 들어 올려 깨우기 설정을 따를지. 빠른 설정의 전원 버튼은 일부러 끈 것이라 BOOT 버튼으로만 깨운다
 static void deep_sleep(bool motion = true) {
-  Serial.println(motion ? "[power] deep sleep (BOOT button wakes)" : "[power] off by settings (BOOT button wakes)");
+  Serial.println(motion ? "[power] deep sleep (BOOT button wakes)" : "[power] off by user (BOOT button wakes)");
   Serial.flush();
   display_set_brightness(0);
   camera_stop();
@@ -392,7 +392,7 @@ void setup() {
   gallery_init();
   mem_log("camera_ui");
   saver_init();
-  quickpanel_init(enter_standby, start_usb_drive);
+  quickpanel_init(enter_standby, start_usb_drive, [] { deep_sleep(false); });
   ui_set_home_actions(camera_ui_show);
   imu_init();
   battery_init();
@@ -400,7 +400,6 @@ void setup() {
   prefs.remove("rot_offset");  // 예전 펌웨어가 저장한 버튼 횟수 (어긋난 채 남아 있으면 계속 틀린 방향이 된다)
   settings_init();
   settings_set_mic_handler(set_mic);
-  settings_set_power_off_handler([] { deep_sleep(false); });
   history_init();
   delay(50);  // 센서가 첫 값을 낼 때까지 잠깐 기다린다
   int start = imu_rotation();
