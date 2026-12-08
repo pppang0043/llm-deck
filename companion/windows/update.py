@@ -152,6 +152,13 @@ def use_network() -> None:
         say(f"회사망 설정을 읽지 못했습니다 ({e}). Windows 설정으로 연결합니다.")
 
 
+def ask(prompt: str) -> str:
+    try:
+        return input(prompt).strip().lower()
+    except EOFError:  # 창 없이 돌릴 때는 바꾸지 않는다
+        return "n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zip", type=Path, help="GitHub 대신 이 압축 파일로 바꾼다")
@@ -183,7 +190,7 @@ def main() -> int:
             if same_version(local, release["commit"]):
                 say("이미 최신입니다. 바꿀 것이 없습니다.")
                 return 0
-            if not args.yes and input("바꿀까요? [Y/n] ").strip().lower() not in ("", "y", "yes", "예", "ㅇ"):
+            if not args.yes and ask("바꿀까요? [Y/n] ") not in ("", "y", "yes", "예", "ㅇ"):
                 say("그만둡니다.")
                 return 0
             zip_path = tmp / ZIP_NAME
