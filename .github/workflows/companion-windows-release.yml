@@ -1,0 +1,30 @@
+# llm-deck 브랜치에 Windows 도우미 파일이 바뀌면 압축 파일을 만들어 GitHub 릴리스로 올린다.
+# 회사 PC 의 update.cmd 가 가장 최근 릴리스(companion-windows-YYYY-MM-DD-<커밋>)를 받는다.
+name: Windows companion release
+
+on:
+  push:
+    branches: [llm-deck]
+    paths:
+      - "companion/**"
+      - "!companion/macos/**"
+      - "!companion/tests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: companion-windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build zip and create release
+        run: python3 companion/windows/make_release.py
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -107,6 +107,10 @@ PC 에 깔린 64비트 Python 3.11~3.14 가 있어야 한다 (회사 보안이 �
 
 압축 파일 다시 만들기 (gist 주소만 넣고 토큰은 넣지 않는다. `requirements.txt` 도 uv.lock 으로 새로 만든다): 이 저장소에서 `companion/.venv/bin/python companion/windows/make_zip.py`.
 
+업데이트: 설치 폴더의 `update.cmd` 가 GitHub 의 가장 최근 `companion-windows-YYYY-MM-DD-<커밋>` 릴리스를 받아 덮어쓰고 (`app\config.toml` 은 그대로) `install.py` 를 다시 돌린다. 릴리스 커밋이 `app\VERSION` 과 같으면 아무것도 하지 않고, 실패하면 덮어쓴 파일을 되돌린다. GitHub 이 막힌 PC 는 `update.cmd --zip <파일>` (`windows/update.py`, 표준 라이브러리만).
+
+릴리스 올리기: `llm-deck` 브랜치에 도우미 파일(`companion/`, `macos`·`tests` 제외)이 바뀌면 GitHub Actions(`.github/workflows/companion-windows-release.yml`)가 올린다. 손으로는 push 한 뒤 `companion/.venv/bin/python companion/windows/make_release.py` (압축 파일만: `--dry-run`). Actions 가 만든 압축 파일의 `config.toml` 에는 gist 주소가 비어 있다 (update.cmd 는 설치된 설정을 그대로 두므로 상관없다).
+
 ### 저장 위치
 
 | | Mac | Windows |

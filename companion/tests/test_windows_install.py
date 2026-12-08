@@ -10,7 +10,7 @@ spec.loader.exec_module(install)
 
 
 def test_batch_files_do_not_run_powershell():
-    for name in ("install.cmd", "uninstall.cmd", "mirror.cmd", "config.cmd", "orca.cmd"):
+    for name in ("install.cmd", "uninstall.cmd", "update.cmd", "mirror.cmd", "config.cmd", "orca.cmd"):
         data = (WINDOWS / name).read_bytes()
         commands = "\n".join(line for line in data.decode("utf-8").lower().splitlines()
                               if not line.strip().startswith("rem "))
