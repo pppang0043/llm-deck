@@ -270,7 +270,8 @@ class PhotoReceiver:
         threading.Thread(target=run, daemon=True).start()
 
     def _scan(self, path: Path) -> None:
-        """찍은 사진에 QR·바코드가 있으면 기기에 알리고 클립보드·입력한다 (연속 스캔과 같은 _deliver). 받는 쪽이 멈추지 않게 따로"""
+        """찍은 사진에 QR·바코드가 있으면 클립보드·([scan] type 이면) 커서 입력 후 기기에 알린다.
+        연속 스캔(SCAN_/QR_)과 같은 _deliver. S31 참고(PR #53)와 맞춘다."""
         if not scanner.available or path.suffix.lower() == ".mov":
             return
 

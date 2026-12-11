@@ -46,10 +46,11 @@ def _deblur(gray, sigma: float, rounds: int = 20):
 
 
 def _read(img) -> list:
-    found = []
-    for binarizer in (zxingcpp.Binarizer.LocalAverage, zxingcpp.Binarizer.GlobalHistogram):
-        found += zxingcpp.read_barcodes(img, binarizer=binarizer)
-    return found
+    # LocalAverage 먼저: 잘 보이면 GlobalHistogram 을 건너뛰어 한 장당 판독 시간을 줄인다 (S31 PR #53 과 같음)
+    found = zxingcpp.read_barcodes(img, binarizer=zxingcpp.Binarizer.LocalAverage)
+    if found:
+        return list(found)
+    return list(zxingcpp.read_barcodes(img, binarizer=zxingcpp.Binarizer.GlobalHistogram))
 
 
 def _whole_variants(gray):
