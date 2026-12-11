@@ -341,7 +341,7 @@ void camera_ui_scan_roi(const int *box, bool found) {
 }
 
 // 기기에서 QR 을 읽었다: PC 가 읽었을 때(camera_ui_scan_result)처럼 보이고 멈춘다. PC 가 이어져 있으면
-// 글을 QR_n.txt 로 보내 PC 가 스스로 읽었을 때처럼 클립보드에 넣고 ([scan] type 이면) 입력하게 한다 (companion/photos.py).
+// 글을 QR_n.txt 로 보내 PC 가 스스로 읽었을 때처럼 클립보드에 넣고 ([scan] type, 기본 true) 입력하게 한다 (companion/photos.py).
 // 알림(이벤트)은 USB 로 한 번에 200바이트까지라 긴 QR 이 들어가지 않아 사진과 같은 파일로 보낸다. text 는 여기서 해제한다
 static void scan_qr_found(char *text) {
   // 화면 글: "QR: " + 40자 (넘으면 37자 + "..."), 줄바꿈 등은 띄어쓰기로 (companion/scanner.py describe 와 같게)

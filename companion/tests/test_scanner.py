@@ -56,9 +56,10 @@ def test_vote_needs_clear_winner():
 
 def test_scan_frame_is_not_saved_and_reports(tmp_path, monkeypatch):
     # 연속 스캔 사진(SCAN_*)은 사진 폴더에 남기지 않고, 읽으면 기기에 {"scan": 글} 로 알린다
+    # type=false 로 입력은 끄고 클립보드만 본다
     import orca
     monkeypatch.setattr(orca, "_copy", lambda t: True)
-    receiver = photos.PhotoReceiver({"dir": str(tmp_path / "pics")}, tmp_path / "vids")
+    receiver = photos.PhotoReceiver({"dir": str(tmp_path / "pics")}, tmp_path / "vids", {"type": False})
     data = photo(tmp_path, "880938179271", zxingcpp.BarcodeFormat.EAN13, 4, blur=1.5).read_bytes()
     assert receiver.save("SCAN_1.jpg", data) is None
     for _ in range(300):
@@ -91,6 +92,25 @@ def test_locate_frame_reports_roi_or_none(tmp_path):
     assert receiver.pending_roi == []  # 못 찾음: 기기가 바로 다시 넓게 찍는다
 
 
+def test_scan_type_defaults_to_true(tmp_path, monkeypatch):
+    # [scan] type 기본 true: 설정이 없어도 바코드 스캐너처럼 커서 자리에 입력하고 Enter
+    import orca
+    import typer
+    monkeypatch.setattr(orca, "_copy", lambda t: True)
+    typed = []
+    monkeypatch.setattr(typer, "_type", lambda text, enter=True, tab=False: typed.append((text, enter)))
+    receiver = photos.PhotoReceiver({"dir": str(tmp_path / "pics")}, tmp_path / "vids")
+    assert receiver.type_scan is True
+    data = photo(tmp_path, "LLM-DECK-TEST", zxingcpp.BarcodeFormat.QRCode, 8).read_bytes()
+    receiver.save("SCAN_1.jpg", data)
+    for _ in range(200):
+        if receiver.pending_scan:
+            break
+        threading.Event().wait(0.05)
+    assert typed == [("LLM-DECK-TEST", True)]
+    assert receiver.pending_scan == "QR: LLM-DECK-TEST\n커서 자리에 입력했습니다"
+
+
 def test_scan_result_typed_at_cursor_when_enabled(tmp_path, monkeypatch):
     # [scan] type = true: 바코드 스캐너처럼 읽은 값을 커서 자리에 입력하고 Enter
     import orca
@@ -114,10 +134,13 @@ def test_describe_labels_and_shortens():
     assert text.splitlines() == ["QR: " + "x" * 37 + "...", "바코드: 8809381792717"]
 
 
-def test_saved_photo_is_scanned_and_toasted(tmp_path, monkeypatch):
+def test_saved_photo_is_scanned_and_typed(tmp_path, monkeypatch):
+    # 저장 사진(_scan)도 연속 스캔과 같이 클립보드 + (기본) 커서 입력+Enter
     import orca
-    copied = []
+    import typer
+    copied, typed = [], []
     monkeypatch.setattr(orca, "_copy", lambda t: copied.append(t) or True)
+    monkeypatch.setattr(typer, "_type", lambda text, enter=True, tab=False: typed.append((text, enter)))
     done = threading.Event()
     real_describe = scanner.describe
     monkeypatch.setattr(scanner, "describe", lambda found: (done.set(), real_describe(found))[1])
@@ -130,4 +153,5 @@ def test_saved_photo_is_scanned_and_toasted(tmp_path, monkeypatch):
             break
         threading.Event().wait(0.02)
     assert copied == ["LLM-DECK-TEST"]
-    assert receiver.pending_toast == "QR: LLM-DECK-TEST\n클립보드에 넣었습니다"
+    assert typed == [("LLM-DECK-TEST", True)]
+    assert receiver.pending_toast == "QR: LLM-DECK-TEST\n커서 자리에 입력했습니다"

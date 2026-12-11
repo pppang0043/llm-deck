@@ -95,8 +95,8 @@ class PhotoReceiver:
         self.pending_toast: str | None = None  # main.py 가 기기 알림으로 보낸다
         self.pending_scan: str | None = None  # 연속 스캔 결과 {"scan": 글}: 기기가 보이고 스캔을 멈춘다
         self.pending_roi: list[int] | None = None  # 스캔 1단계 장의 바코드 자리 {"scan_roi": [...]} ([] 면 못 찾음)
-        # config.toml [scan] type: 스캔으로 읽은 값을 커서 자리에 입력하고 Enter (바코드 스캐너처럼)
-        self.type_scan = bool((scan_cfg or {}).get("type", False))
+        # config.toml [scan] type: 스캔으로 읽은 값을 커서 자리에 입력하고 Enter (바코드 스캐너처럼). 기본 true
+        self.type_scan = bool((scan_cfg or {}).get("type", True))
 
     def _folders(self, name: str) -> tuple[Path, str, str]:
         if name.lower().endswith(".mov"):
@@ -270,7 +270,7 @@ class PhotoReceiver:
         threading.Thread(target=run, daemon=True).start()
 
     def _scan(self, path: Path) -> None:
-        """찍은 사진에 QR·바코드가 있으면 기기에 알리고 클립보드에 넣는다 (받는 쪽이 멈추지 않게 따로)"""
+        """찍은 사진에 QR·바코드가 있으면 기기에 알리고 클립보드·입력한다 (연속 스캔과 같은 _deliver). 받는 쪽이 멈추지 않게 따로"""
         if not scanner.available or path.suffix.lower() == ".mov":
             return
 
@@ -282,11 +282,7 @@ class PhotoReceiver:
                 return
             if not found:
                 return
-            from orca import _copy  # 받아쓰기와 같은 클립보드 넣기 (Mac pbcopy, Windows clip)
-
-            copied = _copy("\n".join(text for _, text in found))
-            print(f"[scan] {path.name}: {found}{' (클립보드에 넣음)' if copied else ''}")
-            self.pending_toast = scanner.describe(found) + ("\n클립보드에 넣었습니다" if copied else "")
+            self.pending_toast = self._deliver(path.name, found)
 
         threading.Thread(target=run, daemon=True).start()
 
