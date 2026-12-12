@@ -887,7 +887,7 @@ static void overlay_clicked(lv_event_t *e) {
 
 static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, lv_event_cb_t cb) {
   lv_obj_t *btn = lv_btn_create(parent);
-  lv_obj_set_size(btn, 36, 36);
+  lv_obj_set_size(btn, 48, 48);
   lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(btn, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);

@@ -162,7 +162,7 @@ static void layout(QuickPanel &p) {
   lv_obj_set_size(p.handle, 30, 3);
   lv_obj_set_pos(p.handle, (w - 16 - 30) / 2, 7);
   lv_obj_set_pos(p.title, 12, 23);
-  lv_obj_set_size(p.close, 32, 30);
+  lv_obj_set_size(p.close, 44, 40);
   lv_obj_set_pos(p.close, w - 16 - 40, 17);
   lv_obj_set_size(p.notices, w - 40 - button_w - 8, column_h);
   lv_obj_set_pos(p.notices, 12, 56);

@@ -8,6 +8,7 @@
 #include "ui.h"
 
 LV_FONT_DECLARE(font_ko_14);
+LV_FONT_DECLARE(font_ko_20);
 
 // S31 deck(idf/deck/main/ui.cpp 의 봇 탭)을 기준으로 320x240 / 240x320 화면에 맞췄다. 글은 14px, 긴 글은 위아래로 민다
 #define MAX_BOTS 8
@@ -16,9 +17,10 @@ LV_FONT_DECLARE(font_ko_14);
 #define ITEM_OPTIONS 4    // MAX_OPTIONS
 #define MAX_DECISIONS 8   // MAX_DECISION_IDS
 #define SIDE 8
-#define HEAD_H 30         // 대화 화면 위: < 봇, 이름, 상태
-#define FOOT_H 40         // 대화 화면 아래: 말하기, 결정
-#define CARD_H 46
+#define HEAD_H 48         // 대화 화면 위: < 봇, 이름, 상태
+#define FOOT_H 52         // 대화 화면 아래: 말하기, 결정
+#define CARD_H 72         // 봇 목록 한 줄. 이름 20px, 상태 14px
+#define TAP_H 48          // 결정 창·탭의 누르는 높이
 #define SEND_MS 20000          // 선택지 답: 도우미가 orca CLI 로 보내는 데 보통 1초 안
 #define DICTATE_SEND_MS 90000  // 받아쓰기 답: 녹음을 받아 적고 보내기까지
 
@@ -108,6 +110,12 @@ static lv_obj_t *one_line(lv_obj_t *parent, uint32_t color, const char *text, in
   lv_obj_t *l = text_label(parent, color, text);
   lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
   lv_obj_set_width(l, w);
+  return l;
+}
+
+static lv_obj_t *one_line20(lv_obj_t *parent, uint32_t color, const char *text, int w) {
+  lv_obj_t *l = one_line(parent, color, text, w);
+  lv_obj_set_style_text_font(l, &font_ko_20, 0);
   return l;
 }
 
@@ -369,13 +377,13 @@ static void fill_list() {
     lv_obj_add_event_cb(box, on_card, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     char name[96], line[64];
     bot_name(b, name, sizeof(name));
-    lv_obj_set_pos(one_line(box, C_TEXT, name, w - 20), 0, 5);
+    lv_obj_set_pos(one_line20(box, C_TEXT, name, w - 20), 0, 8);
     if (b.need > 0) {
       snprintf(line, sizeof(line), "결정 대기 %d건 · 눌러서 대화", b.need);
     } else {
       snprintf(line, sizeof(line), "%s · 눌러서 대화", state);
     }
-    lv_obj_set_pos(one_line(box, color, line, w - 20), 0, 24);
+    lv_obj_set_pos(one_line(box, color, line, w - 20), 0, 42);
   }
 }
 
@@ -383,10 +391,10 @@ static void fill_list() {
 static lv_obj_t *choice(lv_obj_t *parent, uint32_t color, const char *text, int w) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, w, LV_SIZE_CONTENT);
-  lv_obj_set_style_min_height(b, 34, 0);
-  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_min_height(b, TAP_H, 0);
+  lv_obj_set_style_radius(b, 10, 0);
   lv_obj_set_style_shadow_width(b, 0, 0);
-  lv_obj_set_style_pad_ver(b, 6, 0);
+  lv_obj_set_style_pad_ver(b, 10, 0);
   lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
   lv_obj_t *t = text_label(b, C_TEXT, text);
   lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
@@ -439,7 +447,7 @@ static void fill_decide() {
   }
   folded(C_TEXT, it.q, 3);
   if (long_q) {
-    lv_obj_add_event_cb(button(decide, 0x273442, q_open ? "접기" : "자세히", 80, 28), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-4);
+    lv_obj_add_event_cb(button(decide, 0x273442, q_open ? "접기" : "자세히", 112, TAP_H), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-4);
   }
   for (int o = 0; o < it.opt_count; o++) {
     // 봇이 추천한 선택지는 "추천 · " 을 붙이고 노란 테두리로 가른다
@@ -458,7 +466,7 @@ static void fill_decide() {
   bool mine = dictating_here();
   char say_text[48];
   snprintf(say_text, sizeof(say_text), "받아쓰기로 답하기 → 결정 %d", it.n);
-  lv_obj_t *say = button(decide, 0x7A2E2A, mine ? dictate_text() : say_text, w, 34);
+  lv_obj_t *say = button(decide, 0x7A2E2A, mine ? dictate_text() : say_text, w, TAP_H);
   if (askpanel_dictating() && mine) lv_obj_set_style_bg_color(say, lv_color_hex(C_BAD), 0);
   if (sending && !mine) lv_obj_add_state(say, LV_STATE_DISABLED);
   lv_obj_add_event_cb(say, on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-3);
@@ -473,10 +481,10 @@ static void fill_decide() {
   }
   lv_obj_t *nav = lv_obj_create(decide);
   plain(nav);
-  lv_obj_set_size(nav, w, 34);
+  lv_obj_set_size(nav, w, TAP_H);
   int half = pending > 1 ? (w - 8) / 2 : w;
-  if (pending > 1) lv_obj_add_event_cb(button(nav, 0x4A5563, "다음 결정", half, 34), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-2);
-  lv_obj_t *close = button(nav, 0x4A5563, "닫기", half, 34);
+  if (pending > 1) lv_obj_add_event_cb(button(nav, 0x4A5563, "다음 결정", half, TAP_H), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-2);
+  lv_obj_t *close = button(nav, 0x4A5563, "닫기", half, TAP_H);
   lv_obj_align(close, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_add_event_cb(close, on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
 }
@@ -598,7 +606,7 @@ static void redraw() {
         one_line(decide, C_WARN, head, width - 20);
         text_label(decide, C_DIM, "결정을 불러오는 중...");
         // 도우미가 끝내 보내지 않아도 대화로 갈 수 있게
-        lv_obj_add_event_cb(button(decide, 0x4A5563, "닫기", width - 20, 34), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+        lv_obj_add_event_cb(button(decide, 0x4A5563, "닫기", width - 20, TAP_H), on_option, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
       }
       lv_obj_update_layout(decide);
       if (y) lv_obj_scroll_to_y(decide, y, LV_ANIM_OFF);
@@ -799,6 +807,29 @@ bool orcabot_tabs() { return bot_n > 0; }
 
 bool orcabot_tab_shown() { return tab_bot && bot_n > 0; }
 
+void orcabot_show_tab(bool bots) {
+  tab_bot = bots && bot_n > 0;
+  orcapanel_refresh();
+}
+
+bool orcabot_chat_open() { return open_id[0] != 0; }
+
+bool orcabot_back() {
+  if (!visible || !orcabot_tab_shown()) return false;
+  if (item_at >= 0 || !lv_obj_has_flag(decide, LV_OBJ_FLAG_HIDDEN)) {
+    item_at = -1;
+    auto_decide = false;
+    decide_sig[0] = 0;
+    redraw();
+    return true;
+  }
+  if (open_id[0]) {
+    on_back(nullptr);
+    return true;
+  }
+  return false;
+}
+
 void orcabot_show(bool on) {
   visible = on;
   redraw();
@@ -816,9 +847,10 @@ void orcabot_build(lv_obj_t *panel) {
     return;
   }
   for (int i = 0; i < 2; i++) {
-    tab_btn[i] = button(panel, C_LINE, i ? "세션" : "봇", 64, 26);
-    lv_obj_set_pos(tab_btn[i], SIDE + i * 70, 2);
-    lv_obj_set_ext_click_area(tab_btn[i], 2);
+    tab_btn[i] = button(panel, C_LINE, i ? "세션" : "봇", 148, 44);
+    lv_obj_set_pos(tab_btn[i], SIDE + i * 154, 3);
+    lv_obj_set_ext_click_area(tab_btn[i], 4);
+    lv_obj_set_style_text_font(lv_obj_get_child(tab_btn[i], 0), &font_ko_20, 0);
     lv_obj_add_event_cb(tab_btn[i], on_tab, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     lv_obj_add_flag(tab_btn[i], LV_OBJ_FLAG_HIDDEN);
   }
@@ -836,10 +868,11 @@ void orcabot_build(lv_obj_t *panel) {
   talk = lv_obj_create(view);
   plain(talk);
   lv_obj_add_flag(talk, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_t *back = button(talk, C_LINE, "< 봇", 52, HEAD_H - 4);
-  lv_obj_set_pos(back, SIDE, 0);
+  lv_obj_t *back = button(talk, C_LINE, "< 봇", 76, HEAD_H - 4);
+  lv_obj_set_pos(back, SIDE, 2);
+  lv_obj_set_style_text_font(lv_obj_get_child(back, 0), &font_ko_20, 0);
   lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, nullptr);
-  head_name = one_line(talk, C_TEXT, "", 100);
+  head_name = one_line20(talk, C_TEXT, "", 100);
   head_state = one_line(talk, C_DIM, "", 72);
   lv_obj_set_style_text_align(head_state, LV_TEXT_ALIGN_RIGHT, 0);
   msgs = scroller(talk);
@@ -871,13 +904,19 @@ void orcabot_layout(int w, int h) {
   if (!view) return;
   view_w = w, view_h = h;
   int width = w - 2 * SIDE;
+  int tab_w = (w - 2 * SIDE - 8) / 2;
+  for (int i = 0; i < 2; i++) {
+    lv_obj_set_size(tab_btn[i], tab_w, 44);
+    lv_obj_set_pos(tab_btn[i], SIDE + i * (tab_w + 8), 3);
+    lv_obj_set_width(lv_obj_get_child(tab_btn[i], 0), tab_w - 8);
+  }
   lv_obj_set_pos(view, 0, ORCABOT_TAB_H);
   lv_obj_set_size(view, w, h);
   lv_obj_set_size(list, w, h);
   lv_obj_set_size(talk, w, h);
-  lv_obj_set_pos(head_name, SIDE + 60, 6);
-  lv_obj_set_width(head_name, width - 60 - 76);
-  lv_obj_set_pos(head_state, w - SIDE - 72, 6);
+  lv_obj_set_pos(head_name, SIDE + 84, 12);
+  lv_obj_set_width(head_name, width - 84 - 76);
+  lv_obj_set_pos(head_state, w - SIDE - 72, 16);
   lv_obj_set_pos(msgs, 0, HEAD_H + 2);
   lv_obj_set_size(msgs, w, h - HEAD_H - FOOT_H - 8);
   lv_obj_set_pos(say_btn, SIDE, h - FOOT_H - 2);

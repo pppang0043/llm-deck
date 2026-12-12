@@ -11,6 +11,7 @@
 #include "history.h"
 #include "mirror.h"
 #include "orcapanel.h"
+#include "orcabot.h"
 #include "vibehome.h"
 #include "pcmic.h"
 #include "pcpanel.h"
@@ -42,7 +43,7 @@ LV_IMG_DECLARE(home_icon_orca);
 LV_IMG_DECLARE(home_icon_camera);
 
 // 상태줄 높이. 오른쪽 끝 돌리기 버튼을 누르기 쉽게 넉넉히 둔다.
-#define STATUS_H 32
+#define STATUS_H 36
 #define MIC_H 40
 // 가로 화면에서는 마이크 버튼이 오른쪽에 세로로 놓인다 (작은 글씨로 여러 줄)
 #define MIC_W 52
@@ -162,7 +163,7 @@ static void update_split_btn(lv_obj_t *btn) {
 lv_obj_t *ui_split_button(lv_obj_t *parent) {
   UI_LOOP_ONLY(nullptr);
   lv_obj_t *btn = lv_btn_create(parent);
-  lv_obj_set_size(btn, LV_SIZE_CONTENT, 24);
+  lv_obj_set_size(btn, LV_SIZE_CONTENT, 36);
   lv_obj_set_style_pad_hor(btn, 8, 0);
   lv_obj_set_style_pad_ver(btn, 0, 0);
   lv_obj_set_style_radius(btn, 6, 0);
@@ -270,8 +271,8 @@ static void hist_build() {
   lv_obj_set_style_border_width(hist_mode_btn, 1, 0);
   lv_obj_set_style_shadow_width(hist_mode_btn, 0, 0);
   lv_obj_set_style_radius(hist_mode_btn, 12, 0);
-  lv_obj_set_style_pad_hor(hist_mode_btn, 8, 0);
-  lv_obj_set_style_pad_ver(hist_mode_btn, 3, 0);
+  lv_obj_set_style_pad_hor(hist_mode_btn, 12, 0);
+  lv_obj_set_style_pad_ver(hist_mode_btn, 10, 0);
   lv_obj_set_ext_click_area(hist_mode_btn, 8);
   lv_obj_align(hist_mode_btn, LV_ALIGN_TOP_RIGHT, 0, 0);
   lv_obj_add_event_cb(hist_mode_btn, hist_mode_clicked, LV_EVENT_CLICKED, NULL);
@@ -886,8 +887,8 @@ static void add_usage_mode_btn(lv_obj_t *page, const char *text, lv_align_t alig
   lv_obj_t *btn = lv_btn_create(page);
   lv_obj_add_flag(btn, LV_OBJ_FLAG_FLOATING);
   lv_obj_set_size(btn, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_pad_hor(btn, 6, 0);
-  lv_obj_set_style_pad_ver(btn, 5, 0);
+  lv_obj_set_style_pad_hor(btn, 10, 0);
+  lv_obj_set_style_pad_ver(btn, 10, 0);
   lv_obj_set_style_radius(btn, 6, 0);
   lv_obj_set_style_shadow_width(btn, 0, 0);
   lv_obj_set_style_bg_color(btn, COLOR_MIC_OFF, 0);
@@ -901,11 +902,35 @@ static void add_usage_mode_btn(lv_obj_t *page, const char *text, lv_align_t alig
 
 static void screen_gesture(lv_event_t *e) {
   // 어디서든 오른쪽으로 밀면 뒤로. 결정 먼저 홈에서 위로 밀면 신호등, 아래로 밀면 결정
+  // 홈에서 왼쪽으로 밀면 ORCA. ORCA 봇 목록에서 왼쪽으로 밀면 세션, 세션 첫 쪽에서 오른쪽으로 밀면 봇 목록
   lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
   if (view == VIEW_HOME && !home_classic() && (dir == LV_DIR_TOP || dir == LV_DIR_BOTTOM)) {
     vibehome_swipe(dir == LV_DIR_TOP);
     lv_indev_wait_release(lv_indev_get_act());
     return;
+  }
+  if (view == VIEW_HOME && dir == LV_DIR_LEFT) {
+    ui_show("orca");
+    lv_indev_wait_release(lv_indev_get_act());
+    return;
+  }
+  if (view == VIEW_ORCA) {
+    if (dir == LV_DIR_LEFT && orcabot_tab_shown() && !orcabot_chat_open()) {
+      orcabot_show_tab(false);
+      lv_indev_wait_release(lv_indev_get_act());
+      return;
+    }
+    if (dir == LV_DIR_RIGHT) {
+      if (orcabot_back()) {
+        lv_indev_wait_release(lv_indev_get_act());
+        return;
+      }
+      if (orcabot_tabs() && !orcabot_tab_shown() && orcapanel_sessions_at_start()) {
+        orcabot_show_tab(true);
+        lv_indev_wait_release(lv_indev_get_act());
+        return;
+      }
+    }
   }
   if (dir != LV_DIR_RIGHT || view == VIEW_HOME) return;
   go_back();
@@ -918,10 +943,12 @@ static void screen_gesture(lv_event_t *e) {
 static void layout_status_right();
 static void layout_status_left() {
   bool back = view != VIEW_HOME;
+  int back_w = display_width() < 300 ? 40 : 48;
+  lv_obj_set_width(back_btn, back_w);
   if (back) {
     lv_obj_clear_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(back_btn, LV_ALIGN_TOP_LEFT, 2, 2);
-    lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 2 + 40 + 6, (STATUS_H - 16) / 2);
+    lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 2 + back_w + 6, (STATUS_H - 16) / 2);
   } else {
     lv_obj_add_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 8, (STATUS_H - 16) / 2);
@@ -981,7 +1008,7 @@ static lv_obj_t *add_home_icon(intptr_t index, const void *icon, const char *nam
 
   lv_obj_t *tile = lv_obj_create(cell);
   lv_obj_remove_style_all(tile);
-  lv_obj_set_size(tile, 56, 56);
+  lv_obj_set_size(tile, 68, 68);
   lv_obj_set_style_radius(tile, 14, 0);
   lv_obj_set_style_bg_color(tile, enabled ? color : COLOR_MIC_OFF, 0);
   lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
@@ -1062,8 +1089,8 @@ static void layout_home() {
   lv_obj_set_size(more, w, h);
   lv_obj_set_pos(more, 0, STATUS_H);
   for (int i = 0; i < 3; i++) {
-    lv_obj_set_size(more_icons[i], w / 3, 82);
-    lv_obj_set_pos(more_icons[i], i * (w / 3), 16);
+    lv_obj_set_size(more_icons[i], w / 3, 98);
+    lv_obj_set_pos(more_icons[i], i * (w / 3), 12);
   }
   int cols = w > display_height() ? 3 : 2;
   int rows = (HOME_ICONS + cols - 1) / cols;
@@ -1071,8 +1098,8 @@ static void layout_home() {
   for (int i = 0; i < HOME_ICONS; i++) {
     int in_row = HOME_ICONS - i / cols * cols < cols ? HOME_ICONS - i / cols * cols : cols;
     int rw = w / in_row;  // 덜 찬 줄은 칸을 넓혀 폭을 채운다
-    lv_obj_set_size(home_icons[i], rw, 82);
-    lv_obj_set_pos(home_icons[i], (i % cols) * rw, (i / cols) * ch + (ch - 82) / 2);
+    lv_obj_set_size(home_icons[i], rw, 98);
+    lv_obj_set_pos(home_icons[i], (i % cols) * rw, (i / cols) * ch + (ch - 98) / 2);
   }
 }
 
@@ -1154,7 +1181,7 @@ void ui_init(void (*on_rotate)()) {
 
   // 뒤로 버튼: 화면 돌리기 버튼과 같은 모양으로 상태줄 왼쪽 끝에 (오른쪽으로 밀기와 같다)
   back_btn = lv_btn_create(scr);
-  lv_obj_set_size(back_btn, 40, STATUS_H - 4);
+  lv_obj_set_size(back_btn, 48, STATUS_H - 4);
   lv_obj_set_style_bg_color(back_btn, COLOR_MIC_OFF, 0);
   lv_obj_set_style_shadow_width(back_btn, 0, 0);
   lv_obj_set_style_pad_all(back_btn, 0, 0);
@@ -1164,8 +1191,8 @@ void ui_init(void (*on_rotate)()) {
 
   // 사용량·ORCA 등 홈이 아닌 화면에서 카메라로 간다. 홈의 카메라 아이콘과 같은 일.
   cam_btn = lv_btn_create(scr);
-  lv_obj_set_size(cam_btn, LV_SIZE_CONTENT, STATUS_H - 4);
-  lv_obj_set_style_pad_hor(cam_btn, 8, 0);
+  lv_obj_set_size(cam_btn, 54, STATUS_H - 4);
+  lv_obj_set_style_pad_hor(cam_btn, 6, 0);
   lv_obj_set_style_pad_ver(cam_btn, 0, 0);
   lv_obj_set_style_bg_color(cam_btn, COLOR_MIC_OFF, 0);
   lv_obj_set_style_shadow_width(cam_btn, 0, 0);
@@ -1268,17 +1295,19 @@ static void render_usage();
 static void layout_status_right() {
   lv_obj_t *scr = lv_scr_act();
   int left_end = pcmic_place(status_lbl);
-  bool compact = quickpanel_unread_count() && display_width() < 300;
-  lv_obj_set_width(rotate_btn, compact ? 36 : 48);
+  bool narrow = display_width() < 300;
+  bool compact = (quickpanel_unread_count() && narrow) || (narrow && cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN));
+  lv_obj_set_width(rotate_btn, compact || narrow ? 36 : 48);
   lv_obj_align(rotate_btn, LV_ALIGN_TOP_RIGHT, -2, 2);
   lv_obj_t *right = rotate_btn;
   if (!lv_obj_has_flag(bat_icon, LV_OBJ_FLAG_HIDDEN)) {
     lv_obj_update_layout(scr);
     lv_obj_align_to(bat_icon, rotate_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
     lv_obj_align_to(bat_lbl, bat_icon, LV_ALIGN_OUT_LEFT_MID, -3, 0);
-    if (compact) lv_obj_add_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (compact || (narrow && cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN)))
+      lv_obj_add_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
-    right = compact ? bat_icon : bat_lbl;
+    right = lv_obj_has_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN) ? bat_icon : bat_lbl;
   }
   if (!lv_obj_has_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN)) {
     lv_obj_update_layout(scr);
@@ -1302,9 +1331,33 @@ static void layout_status_right() {
   lv_obj_update_layout(scr);
   if (lv_obj_get_x(clock_lbl) < left_end + 4) lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
   if (cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN)) {
-    lv_obj_t *left = lv_obj_has_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN) ? right : clock_lbl;
     lv_obj_update_layout(cam_btn);
-    lv_obj_align_to(cam_btn, left, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+    int cam_w = lv_obj_get_width(cam_btn);
+    // 카메라 단추가 왼쪽 연결 글자(USB 등)와 겹치면 시계를 숨겨 자리를 만든다
+    bool clock_on = !lv_obj_has_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (clock_on && lv_obj_get_x(clock_lbl) - 6 - cam_w < left_end + 4) {
+      lv_label_set_text(clock_lbl, clock_time);
+      lv_obj_update_layout(scr);
+      lv_obj_align_to(clock_lbl, right, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+      lv_obj_update_layout(scr);
+      if (lv_obj_get_x(clock_lbl) - 6 - cam_w < left_end + 4) {
+        lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+        clock_on = false;
+      }
+    }
+    lv_obj_t *anchor = clock_on ? clock_lbl : right;
+    int gap = narrow ? 4 : 6;
+    lv_obj_align_to(cam_btn, anchor, LV_ALIGN_OUT_LEFT_MID, -gap, 0);
+    lv_obj_update_layout(cam_btn);
+    if (lv_obj_get_x(cam_btn) < left_end + 4) {
+      lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_align_to(cam_btn, right, LV_ALIGN_OUT_LEFT_MID, -gap, 0);
+      lv_obj_update_layout(cam_btn);
+    }
+    // 그래도 연결 글자와 겹치면 카메라 단추를 연결 글자 바로 오른쪽에 둔다
+    if (lv_obj_get_x(cam_btn) < left_end + 4) {
+      lv_obj_set_pos(cam_btn, left_end + 4, 2);
+    }
   }
 }
 
