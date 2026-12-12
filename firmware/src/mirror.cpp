@@ -31,8 +31,12 @@ static const uint16_t WIFI_GAP_MS[5] = {2500, 1000, 250, 40, 40};  // 0~4칸
 #define CHUNK 2000
 #define MAX_PIXELS (320 * 240)
 #define DEVICE_STATUS_H 32
+#define PICK_COLS 2
+#define PICK_ROWS 4
+#define PICK_N (PICK_COLS * PICK_ROWS)
 
 LV_FONT_DECLARE(font_ko_14);
+LV_FONT_DECLARE(font_ko_20);
 
 struct __attribute__((packed)) Head {
   uint32_t no, offset, total;
@@ -163,6 +167,12 @@ static int dev_w = 0, dev_h = 0;
 static lv_obj_t *dev_title = nullptr;
 static lv_obj_t *dev_ring = nullptr;  // 두 번 탭을 알아들었다는 표시
 static lv_point_t ring_at;
+static lv_obj_t *dev_pick = nullptr;
+static lv_obj_t *dev_pick_btns[PICK_N];
+static bool pick_on = false;
+
+enum PickId { PICK_USAGE, PICK_CAMERA, PICK_ORCA, PICK_ASK, PICK_SETTINGS, PICK_DICTATE, PICK_JOIN, PICK_HOME };
+static const char *const PICK_LABELS[PICK_N] = {"사용량", "카메라", "ORCA", "질문", "설정", "받아쓰기", "합치기", "홈"};
 
 // 받아쓰기 시작, 말하는 중이면 PC 커서 자리에 입력 (두 번 탭과 버튼이 같이 쓴다)
 static void toggle_dictate() {
@@ -173,11 +183,18 @@ static void toggle_dictate() {
   }
 }
 
+static void pick_hide();
+static void pick_show();
+static void pick_layout();
+static void pick_clicked(lv_event_t *e);
+static void device_gesture(lv_event_t *e);
+
 static void device_build() {
   lv_obj_t *scr = display_device_screen();
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x101418), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(scr, device_gesture, LV_EVENT_GESTURE, NULL);
   dev_title = lv_label_create(scr);
   lv_label_set_text(dev_title, "");
   lv_obj_set_style_text_font(dev_title, &font_ko_14, 0);
@@ -224,10 +241,15 @@ static void device_build() {
     Serial.println("[ui] camera from usage");
     camera_ui_show();
   }, LV_EVENT_CLICKED, NULL);
+  // 연결 사용량 화면 위는 카메라·받아쓰기·합치기로 붐빈다. 그 단추는 오른쪽으로 밀어 나온 선택 화면에 둔다.
+  lv_obj_add_flag(dev_cam, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(dev_mic, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(dev_btn, LV_OBJ_FLAG_HIDDEN);
   // 사용량 페이지들 (위아래로 넘긴다)
   dev_body = lv_tileview_create(scr);
   lv_obj_set_style_bg_color(dev_body, lv_color_hex(0x101418), 0);
   lv_obj_set_pos(dev_body, 0, DEVICE_STATUS_H);
+  lv_obj_add_event_cb(dev_body, device_gesture, LV_EVENT_GESTURE, NULL);
   dev_ring = lv_obj_create(scr);
   lv_obj_set_style_radius(dev_ring, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(dev_ring, lv_color_white(), 0);
@@ -236,6 +258,108 @@ static void device_build() {
   lv_obj_set_style_border_width(dev_ring, 3, 0);
   lv_obj_clear_flag(dev_ring, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
   lv_obj_add_flag(dev_ring, LV_OBJ_FLAG_HIDDEN);
+
+  dev_pick = lv_obj_create(scr);
+  lv_obj_remove_style_all(dev_pick);
+  lv_obj_set_style_bg_color(dev_pick, lv_color_hex(0x101418), 0);
+  lv_obj_set_style_bg_opa(dev_pick, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(dev_pick, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(dev_pick, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(dev_pick, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(dev_pick, device_gesture, LV_EVENT_GESTURE, NULL);
+  lv_obj_add_flag(dev_pick, LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < PICK_N; i++) {
+    lv_obj_t *btn = lv_btn_create(dev_pick);
+    lv_obj_set_style_radius(btn, 10, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x1C232B), 0);
+    lv_obj_add_event_cb(btn, pick_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    lv_obj_t *lbl = lv_label_create(btn);
+    lv_obj_set_style_text_font(lbl, &font_ko_20, 0);
+    lv_obj_set_style_text_color(lbl, lv_color_white(), 0);
+    lv_label_set_text(lbl, PICK_LABELS[i]);
+    lv_obj_center(lbl);
+    dev_pick_btns[i] = btn;
+  }
+}
+
+static void pick_layout() {
+  if (!dev_pick) return;
+  int w = display_width(), h = display_height();
+  lv_obj_set_pos(dev_pick, 0, 0);
+  lv_obj_set_size(dev_pick, w, h);
+  int pad = 8, top = 10;
+  int bw = (w - pad * (PICK_COLS + 1)) / PICK_COLS;
+  int bh = (h - top - pad * (PICK_ROWS + 1)) / PICK_ROWS;
+  for (int i = 0; i < PICK_N; i++) {
+    int col = i % PICK_COLS, row = i / PICK_COLS;
+    lv_obj_set_size(dev_pick_btns[i], bw, bh);
+    lv_obj_set_pos(dev_pick_btns[i], pad + col * (bw + pad), top + row * (bh + pad));
+  }
+}
+
+static void pick_hide() {
+  pick_on = false;
+  if (dev_pick) lv_obj_add_flag(dev_pick, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void pick_show() {
+  if (!dev_pick) device_build();
+  pick_layout();
+  pick_on = true;
+  lv_obj_clear_flag(dev_pick, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(dev_pick);
+  Serial.println("[ui] leave usage picker");
+}
+
+static void pick_clicked(lv_event_t *e) {
+  int id = (intptr_t)lv_event_get_user_data(e);
+  pick_hide();
+  switch (id) {
+    case PICK_USAGE:
+      break;
+    case PICK_CAMERA:
+      Serial.println("[ui] camera from usage");
+      camera_ui_show();
+      break;
+    case PICK_ORCA:
+      mirror_set_split(false);
+      ui_show("orca");
+      break;
+    case PICK_ASK:
+      mirror_set_split(false);
+      ui_show("ask");
+      break;
+    case PICK_SETTINGS:
+      mirror_set_split(false);
+      ui_show("settings");
+      break;
+    case PICK_DICTATE:
+      toggle_dictate();
+      break;
+    case PICK_JOIN:
+      mirror_set_split(false);
+      break;
+    case PICK_HOME:
+      mirror_set_split(false);
+      ui_show("home");
+      break;
+  }
+}
+
+static void device_gesture(lv_event_t *e) {
+  lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
+  if (pick_on) {
+    if (dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) {
+      pick_hide();
+      lv_indev_wait_release(lv_indev_get_act());
+    }
+    return;
+  }
+  // 사용량 페이지는 위아래로 넘긴다. 오른쪽으로 밀면 연결 화면을 빠져나와 기능을 고른다.
+  if (dir != LV_DIR_RIGHT) return;
+  pick_show();
+  lv_indev_wait_release(lv_indev_get_act());
 }
 
 static void ring_step(void *, int32_t v) {
@@ -320,14 +444,10 @@ static void device_refresh() {
     lv_label_set_text_fmt(dev_clock, "%02d:%02d", t.tm_hour, t.tm_min);
   }
   int w = display_width(), h = display_height();
-  lv_obj_update_layout(dev_btn);
-  lv_obj_update_layout(dev_mic);
-  lv_obj_align_to(dev_mic, dev_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
-  lv_obj_update_layout(dev_cam);
-  lv_obj_align_to(dev_cam, dev_mic, LV_ALIGN_OUT_LEFT_MID, -6, 0);
-  lv_obj_t *status = quickpanel_status_before(dev_cam);
-  lv_obj_align_to(dev_clock, status, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+  lv_obj_align(dev_clock, LV_ALIGN_TOP_RIGHT, -8, 8);
+  quickpanel_status_before(dev_clock);
   lv_obj_update_layout(dev_clock);
+  if (pick_on && (dev_w != w || dev_h != h)) pick_layout();
   if (dev_version == ui_usage_version() && dev_w == w && dev_h == h && lv_obj_get_child_cnt(dev_body)) return;
   // 넘기는 중에 다시 만들면 손 밑의 페이지가 사라지므로 다음 번으로 미룬다
   if (display_device_pressed() || lv_anim_get(dev_body, NULL)) return;
@@ -359,6 +479,7 @@ void mirror_keep(bool on) {
   display_mirror(on);
   if (!on) {
     select_start_view = false;
+    pick_hide();
     display_split(false);
     pcpanel_device_watch(false);
   }
@@ -409,6 +530,7 @@ void mirror_loop() {
   static bool was_lcd_split = true;
   if (lcd_split != was_lcd_split) {
     was_lcd_split = lcd_split;
+    if (!lcd_split) pick_hide();
     Serial.printf("[mirror] lcd split %s%s\n", lcd_split ? "on" : "off",
                   (!lcd_split && split_on) ? " (camera)" : "");
   }
