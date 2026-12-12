@@ -16,6 +16,11 @@ import orca
     (("worktree", "ps"), "worktree.ps", {}),
     (("terminal", "list"), "terminal.list", {"includeVisualLayouts": False}),
     (("agent", "list"), "agent.list", {}),
+    (("agent", "read", "chat-1", "--limit", "100"), "agent.read", {"id": "chat-1", "limit": 100}),
+    (("bot", "list"), "bots.list", {}),
+    (("bot", "chats", "--bot", "IOT"), "bots.chats", {"bot": "IOT"}),
+    (("bot", "item", "list", "--bot", "IOT", "--status", "needs-you"), "bots.items.list",
+     {"bot": "IOT", "statuses": ["needs_you"]}),
     (("terminal", "switch", "--terminal", "term_x"), "terminal.focus",
      {"terminal": "term_x", "navigation": "host"}),
     (("terminal", "send", "--terminal", "term_x", "--text", "한글\n&%"), "terminal.send",
@@ -87,9 +92,16 @@ def test_mac_reads_directly_and_sends_by_cli(monkeypatch):
     monkeypatch.setattr(orca.subprocess, "run", cli)
     assert inst._run("worktree", "ps") == {"direct": True}
     assert inst._run("terminal", "list") == {"direct": True}
-    assert asked == ["worktree.ps", "terminal.list"] and not ran
+    assert inst._run("agent", "list") == {"direct": True}
+    inst._bot_ids = {"iot": "13ee4d72", "13ee4d72": "13ee4d72"}
+    assert inst._run("bot", "list") == {"direct": True}
+    assert inst._run("bot", "chats", "--bot", "IOT") == {"direct": True}
+    assert inst._run("bot", "item", "list", "--bot", "IOT", "--status", "needs-you") == {"direct": True}
+    assert inst._run("agent", "read", "h1", "--limit", "100") == {"direct": True}
+    assert asked == ["worktree.ps", "terminal.list", "agent.list", "bots.list",
+                     "bots.chats", "bots.items.list", "agent.read"] and not ran
     assert inst._run("terminal", "send", "--terminal", "x", "--text", "hi") == {"cli": True}
-    assert asked == ["worktree.ps", "terminal.list"] and len(ran) == 1
+    assert asked[-1] == "agent.read" and len(ran) == 1
 
 
 def test_unix_socket_call(monkeypatch):
