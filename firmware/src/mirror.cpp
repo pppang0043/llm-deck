@@ -5,7 +5,9 @@
 #include <time.h>
 
 #include "askpanel.h"
+#include "camera_ui.h"
 #include "display.h"
+#include "gallery.h"
 #include "link.h"
 #include "mic.h"
 #include "net.h"
@@ -155,7 +157,7 @@ static void send_task(void *) {
 
 // ---- 미러링 중 기기 화면 (display_device_screen) ----
 
-static lv_obj_t *dev_clock, *dev_body, *dev_btn, *dev_mic;
+static lv_obj_t *dev_clock, *dev_body, *dev_btn, *dev_mic, *dev_cam;
 static uint32_t dev_version = 0;
 static int dev_w = 0, dev_h = 0;
 static lv_obj_t *dev_title = nullptr;
@@ -204,6 +206,24 @@ static void device_build() {
   lv_label_set_text(mic_lbl, "");
   lv_obj_center(mic_lbl);
   lv_obj_add_event_cb(dev_mic, [](lv_event_t *) { toggle_dictate(); }, LV_EVENT_CLICKED, NULL);
+  // USB 미러링 나눠 쓰기 중에는 LCD 가 사용량만 보여 홈·더보기로 카메라를 열 수 없다. 사용량 화면에 카메라를 둔다.
+  dev_cam = lv_btn_create(scr);
+  lv_obj_set_size(dev_cam, LV_SIZE_CONTENT, 24);
+  lv_obj_set_style_pad_hor(dev_cam, 8, 0);
+  lv_obj_set_style_pad_ver(dev_cam, 0, 0);
+  lv_obj_set_style_radius(dev_cam, 6, 0);
+  lv_obj_set_style_shadow_width(dev_cam, 0, 0);
+  lv_obj_set_style_bg_color(dev_cam, lv_color_hex(0x2E7D5B), 0);
+  lv_obj_set_ext_click_area(dev_cam, 8);
+  lv_obj_t *cam_lbl = lv_label_create(dev_cam);
+  lv_obj_set_style_text_font(cam_lbl, &font_ko_14, 0);
+  lv_obj_set_style_text_color(cam_lbl, lv_color_white(), 0);
+  lv_label_set_text(cam_lbl, "카메라");
+  lv_obj_center(cam_lbl);
+  lv_obj_add_event_cb(dev_cam, [](lv_event_t *) {
+    Serial.println("[ui] camera from usage");
+    camera_ui_show();
+  }, LV_EVENT_CLICKED, NULL);
   // 사용량 페이지들 (위아래로 넘긴다)
   dev_body = lv_tileview_create(scr);
   lv_obj_set_style_bg_color(dev_body, lv_color_hex(0x101418), 0);
@@ -303,7 +323,9 @@ static void device_refresh() {
   lv_obj_update_layout(dev_btn);
   lv_obj_update_layout(dev_mic);
   lv_obj_align_to(dev_mic, dev_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
-  lv_obj_t *status = quickpanel_status_before(dev_mic);
+  lv_obj_update_layout(dev_cam);
+  lv_obj_align_to(dev_cam, dev_mic, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  lv_obj_t *status = quickpanel_status_before(dev_cam);
   lv_obj_align_to(dev_clock, status, LV_ALIGN_OUT_LEFT_MID, -8, 0);
   lv_obj_update_layout(dev_clock);
   if (dev_version == ui_usage_version() && dev_w == w && dev_h == h && lv_obj_get_child_cnt(dev_body)) return;
@@ -381,14 +403,23 @@ void mirror_loop() {
     link_send_event(split_on ? "{\"mirror_split\":true}" : "{\"mirror_split\":false}");
     split_sent_ms = millis() | 1;
   }
-  if (split_on) {
+  // 카메라·갤러리는 원래 화면 위에 덮이므로, 나눠 쓰기를 잠시 풀어 LCD 가 그 화면을 보게 한다.
+  // split_on 은 그대로라 닫으면 다시 사용량으로 돌아간다.
+  bool lcd_split = split_on && !camera_ui_open() && !gallery_open();
+  static bool was_lcd_split = true;
+  if (lcd_split != was_lcd_split) {
+    was_lcd_split = lcd_split;
+    Serial.printf("[mirror] lcd split %s%s\n", lcd_split ? "on" : "off",
+                  (!lcd_split && split_on) ? " (camera)" : "");
+  }
+  if (lcd_split) {
     device_refresh();
     device_dictate();
     device_title();
   }
-  display_split(split_on);
+  display_split(lcd_split);
   // 기기 화면에서 PC 상태를 보는 동안만 PC 에 계속 보내 달라고 한다
-  pcpanel_device_watch(split_on && dev_body && ui_usage_pages_on_pc(dev_body));
+  pcpanel_device_watch(lcd_split && dev_body && ui_usage_pages_on_pc(dev_body));
   uint32_t gap = MIN_GAP_MS;
   if (now == LINK_WIFI) {
     int bars = net_wifi_bars();
