@@ -51,7 +51,7 @@ bool ui_settings_visible();
 void ui_toast(const char *text, uint32_t ms = 4000);
 void ui_toast_loop();
 // 지금까지 뜬 알림 (최근 것부터 최대 30개, 한 줄에 하나: "14:05  내용"). 설정 > 알림 기록.
-#define TOAST_HISTORY_SIZE 3200
+#define TOAST_HISTORY_SIZE 8192
 void ui_toast_history(char *out, size_t size);
 // 화면에 띄우지 않고 알림 기록에만 남긴다 (ORCA 완료 알림처럼 따로 보이는 것). LVGL 을 건드리지 않는다.
 // tag: 다른 곳에서 풀리면 지울 알림의 꼬리표 (ORCA 봇 결정). ui_resolve_alert 가 그 꼬리표로 시작하는 기록을 지운다

@@ -645,7 +645,7 @@ void camera_ui_init() {
 
   // 왼쪽 위: 닫기. (카메라 방향은 촬영 중 실수로 바뀌지 않게 설정 화면에서만 바꾼다)
   close_btn = round_button(overlay, LV_SYMBOL_CLOSE, close_clicked);
-  // 오른쪽 위: SD 카드의 사진·동영상 보기 (gallery.h)
+  // SD 카드의 사진·동영상 보기 (gallery.h), 자리는 camera_ui_layout
   gallery_btn = round_button(overlay, LV_SYMBOL_IMAGE, [](lv_event_t *e) { open_gallery(); });
   // 왼쪽 아래: 화질 조절 (화이트밸런스, 노출 등)
   adjust_btn = round_button(overlay, LV_SYMBOL_SETTINGS, adjust_toggle);
@@ -693,7 +693,9 @@ void camera_ui_layout() {
   lv_obj_align(rec_lbl, LV_ALIGN_TOP_MID, 0, 10);
   lv_obj_align(send_lbl, LV_ALIGN_TOP_MID, 0, 14);
   lv_obj_align(close_btn, LV_ALIGN_TOP_LEFT, 6, 6);
-  lv_obj_align(gallery_btn, LV_ALIGN_TOP_RIGHT, -6, 6);
+  // 가로 화면은 오른쪽 줄(QR·촬영·녹화)이 꽉 차서 QR 과 겹치지 않게 왼쪽 가운데 (닫기와 조절 사이)
+  if (w > h) lv_obj_align(gallery_btn, LV_ALIGN_LEFT_MID, 6, 0);
+  else lv_obj_align(gallery_btn, LV_ALIGN_TOP_RIGHT, -6, 6);
   lv_obj_align(adjust_btn, LV_ALIGN_BOTTOM_LEFT, 6, -6);
   // 조절 목록: 닫기 버튼 아래부터 조절 버튼 위까지, 가로 화면은 왼쪽 반, 세로 화면은 폭 전부
   lv_obj_set_size(adjust_panel, w > h ? w / 2 : w - 12, h - 48 - 48);

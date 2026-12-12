@@ -1816,7 +1816,7 @@ static lv_timer_t *toast_timer;
 struct ToastLog {
   time_t at;       // 시계를 못 맞췄으면 0
   uint32_t ms;     // 켠 뒤 시간
-  char text[96];
+  char text[256];  // 알림 기록에서 끝까지 읽게 (96 이면 한글 30자 남짓에서 잘렸다)
   char tag[32];  // 풀린 결정이면 지운다 (CompletionInbox::TAG_SIZE)
 };
 static ToastLog *toast_log = nullptr;
@@ -1825,7 +1825,7 @@ static int toast_log_head = 0, toast_log_count = 0;
 void ui_log_alert(const char *text, const char *tag) {
   if (!toast_log) toast_log = (ToastLog *)ps_calloc(TOAST_LOG, sizeof(ToastLog));
   if (!toast_log) return;
-  char line[96];
+  char line[sizeof(ToastLog::text)];
   size_t n = strlcpy(line, text, sizeof(line));
   // 잘렸으면 한글(UTF-8 여러 바이트) 글자 중간에서 끊기지 않게 글자 앞까지 물린다
   if (n >= sizeof(line)) {

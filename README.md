@@ -253,7 +253,7 @@ I2C 선은 느려서 소리 데이터를 보내지 않고, 알림음은 모듈�
   (전압이 올라야 인정하던 때는 4.1V 대에서 꽂혀 있어도 번개가 안 나왔다. 이어진 채 전압이 400분·967분 그대로였고, 배터리만 쓸 때는 12분에 36mV 씩 떨어졌다). 충전기만 꽂았을 때는 꽂는 순간 전압이 40mV 넘게 뛰는 것으로 안다.
   화면 밝기·CPU 속도·카메라가 바뀐 뒤 20초는 그 때문에 생기는 쪽의 전압 변화를 무시하고, 충전기로 알았는데 4.05V 아래에서 25mV 넘게 내려가면 전원이 없는 것으로 고친다.
   PC 가 잠들면 USB 신호가 몇 분씩 끊긴 것처럼 보이는데, 3분 안에 도우미가 보낸 것이 있으면 USB 전원이 들어오는 것으로 본다 (그 사이 전압이 갑자기 떨어졌으면 뽑은 것). 그래서 뽑는 순간의 전압 변화를 놓치면 번개가 최대 3분 더 남고, PC 가 3분 넘게 잠들면 꽂혀 있어도 번개가 꺼진다
-- 화면 글꼴(`firmware/src/fonts/`)은 나눔고딕(NanumGothic Regular, SIL OFL)을 `lv_font_conv` 로 변환해 만들었다. `font_ko_14.c`, `font_ko_20.c`, `font_ko_28.c` 에는 자주 쓰는 한글 2,350자와 영문/숫자가 있고 (`font_ko_28.c` 는 화면에 쓰는 글자만, 나중에 더한 글자는 `font_ko_28_more.c`),
+- 화면 글꼴(`firmware/src/fonts/`)은 나눔고딕(NanumGothic Regular, SIL OFL)을 `lv_font_conv` 로 변환해 만들었다. `font_ko_14.c`, `font_ko_20.c`, `font_ko_28.c` 에는 자주 쓰는 한글 2,350자와 영문/숫자가 있고 (`font_ko_28.c` 는 화면에 쓰는 글자만, 나중에 더한 글자는 `font_ko_28_more.c`. 사용량 제목에 새 한글을 쓰면 `python3 firmware/scripts/font_ko_28_more.py` 로 빠진 글자를 찾고 `--write <NanumGothic.ttf>` 로 더한다),
   `font_ko_14.c`·`font_ko_20.c` 에 없는 글자는 `font_sym_14.c`·`font_sym_20.c` 에서 찾는다: 기호(× ÷ − → ≤ ° ℃ ① 등), 그리스 문자, 한글 자모(ㅋ ㅠ), 전각 문자. 기호는 네이버 배포판 나눔고딕(Ubuntu `fonts-nanum` 패키지의 NanumGothic)에서 뽑았다
 
 ## 통신 안정성 (proto 4)

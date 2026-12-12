@@ -421,7 +421,7 @@ void orcapanel_refresh() {
   const char *problem = !link_pc_connected() ? "PC 연결 없음"
                         : !received    ? "PC에서 읽는 중..."
                         : !orca_ok     ? "PC에서 ORCA를 찾지 못함"
-                        : count == 0   ? "ORCA에 열린 세션이 없습니다"
+                        : count == 0   ? (orcabot_tabs() ? "ORCA에 열린 세션이 없습니다\n봇 대화는 [봇] 탭에서" : "ORCA에 열린 세션이 없습니다")
                                        : nullptr;
   if (problem && bot_tab && link_pc_connected() && orca_ok) problem = nullptr;  // 세션이 없어도 봇은 보인다
   orcabot_show(panel_visible && !problem);  // PC 가 끊기면 봇 쪽도 숨기고 이유를 보인다
