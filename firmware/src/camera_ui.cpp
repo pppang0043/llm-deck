@@ -274,9 +274,10 @@ static void overlay_gesture(lv_event_t *e) {
   lv_indev_wait_release(lv_indev_get_act());
 }
 
-// 스캔 장을 PC 로 보낼 수 있는지 (photo_send_file 은 USB·블루투스만). 없으면 기기에서 QR 만 읽는다
+// 스캔 장을 PC 로 보낼 수 있는지 (USB·블루투스·Wi-Fi). 없으면 기기에서 QR 만 읽는다
 static bool scan_pc() {
-  return link_active() == LINK_USB || link_active() == LINK_BLE;
+  Link link = link_active();
+  return link == LINK_USB || link == LINK_BLE || link == LINK_WIFI;
 }
 
 static void scan_clicked(lv_event_t *e) {
