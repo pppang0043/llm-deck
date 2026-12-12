@@ -44,9 +44,9 @@ LV_IMG_DECLARE(home_icon_camera);
 
 // 상태줄 높이. 오른쪽 끝 돌리기 버튼을 누르기 쉽게 넉넉히 둔다.
 #define STATUS_H 36
-#define MIC_H 52
+#define MIC_H 40
 // 가로 화면에서는 마이크 버튼이 오른쪽에 세로로 놓인다 (작은 글씨로 여러 줄)
-#define MIC_W 64
+#define MIC_W 52
 #define LEVEL_H 4
 // 상태줄 건전지 모양 크기
 #define BAT_W 26
@@ -943,10 +943,12 @@ static void screen_gesture(lv_event_t *e) {
 static void layout_status_right();
 static void layout_status_left() {
   bool back = view != VIEW_HOME;
+  int back_w = display_width() < 300 ? 40 : 48;
+  lv_obj_set_width(back_btn, back_w);
   if (back) {
     lv_obj_clear_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(back_btn, LV_ALIGN_TOP_LEFT, 2, 2);
-    lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 2 + 48 + 6, (STATUS_H - 16) / 2);
+    lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 2 + back_w + 6, (STATUS_H - 16) / 2);
   } else {
     lv_obj_add_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(status_lbl, LV_ALIGN_TOP_LEFT, 8, (STATUS_H - 16) / 2);
@@ -1189,8 +1191,8 @@ void ui_init(void (*on_rotate)()) {
 
   // 사용량·ORCA 등 홈이 아닌 화면에서 카메라로 간다. 홈의 카메라 아이콘과 같은 일.
   cam_btn = lv_btn_create(scr);
-  lv_obj_set_size(cam_btn, LV_SIZE_CONTENT, STATUS_H - 4);
-  lv_obj_set_style_pad_hor(cam_btn, 8, 0);
+  lv_obj_set_size(cam_btn, 54, STATUS_H - 4);
+  lv_obj_set_style_pad_hor(cam_btn, 6, 0);
   lv_obj_set_style_pad_ver(cam_btn, 0, 0);
   lv_obj_set_style_bg_color(cam_btn, COLOR_MIC_OFF, 0);
   lv_obj_set_style_shadow_width(cam_btn, 0, 0);
@@ -1293,17 +1295,19 @@ static void render_usage();
 static void layout_status_right() {
   lv_obj_t *scr = lv_scr_act();
   int left_end = pcmic_place(status_lbl);
-  bool compact = quickpanel_unread_count() && display_width() < 300;
-  lv_obj_set_width(rotate_btn, compact ? 36 : 48);
+  bool narrow = display_width() < 300;
+  bool compact = (quickpanel_unread_count() && narrow) || (narrow && cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN));
+  lv_obj_set_width(rotate_btn, compact || narrow ? 36 : 48);
   lv_obj_align(rotate_btn, LV_ALIGN_TOP_RIGHT, -2, 2);
   lv_obj_t *right = rotate_btn;
   if (!lv_obj_has_flag(bat_icon, LV_OBJ_FLAG_HIDDEN)) {
     lv_obj_update_layout(scr);
     lv_obj_align_to(bat_icon, rotate_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
     lv_obj_align_to(bat_lbl, bat_icon, LV_ALIGN_OUT_LEFT_MID, -3, 0);
-    if (compact) lv_obj_add_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (compact || (narrow && cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN)))
+      lv_obj_add_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN);
-    right = compact ? bat_icon : bat_lbl;
+    right = lv_obj_has_flag(bat_lbl, LV_OBJ_FLAG_HIDDEN) ? bat_icon : bat_lbl;
   }
   if (!lv_obj_has_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN)) {
     lv_obj_update_layout(scr);
@@ -1327,9 +1331,33 @@ static void layout_status_right() {
   lv_obj_update_layout(scr);
   if (lv_obj_get_x(clock_lbl) < left_end + 4) lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
   if (cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN)) {
-    lv_obj_t *left = lv_obj_has_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN) ? right : clock_lbl;
     lv_obj_update_layout(cam_btn);
-    lv_obj_align_to(cam_btn, left, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+    int cam_w = lv_obj_get_width(cam_btn);
+    // 카메라 단추가 왼쪽 연결 글자(USB 등)와 겹치면 시계를 숨겨 자리를 만든다
+    bool clock_on = !lv_obj_has_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (clock_on && lv_obj_get_x(clock_lbl) - 6 - cam_w < left_end + 4) {
+      lv_label_set_text(clock_lbl, clock_time);
+      lv_obj_update_layout(scr);
+      lv_obj_align_to(clock_lbl, right, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+      lv_obj_update_layout(scr);
+      if (lv_obj_get_x(clock_lbl) - 6 - cam_w < left_end + 4) {
+        lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+        clock_on = false;
+      }
+    }
+    lv_obj_t *anchor = clock_on ? clock_lbl : right;
+    int gap = narrow ? 4 : 6;
+    lv_obj_align_to(cam_btn, anchor, LV_ALIGN_OUT_LEFT_MID, -gap, 0);
+    lv_obj_update_layout(cam_btn);
+    if (lv_obj_get_x(cam_btn) < left_end + 4) {
+      lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_align_to(cam_btn, right, LV_ALIGN_OUT_LEFT_MID, -gap, 0);
+      lv_obj_update_layout(cam_btn);
+    }
+    // 그래도 연결 글자와 겹치면 카메라 단추를 연결 글자 바로 오른쪽에 둔다
+    if (lv_obj_get_x(cam_btn) < left_end + 4) {
+      lv_obj_set_pos(cam_btn, left_end + 4, 2);
+    }
   }
 }
 
