@@ -29,7 +29,7 @@ PR #2 후속 요구(2026-11-28): 비용 페이지는 실제 공급자 API 사용
 - 공급자·선택 계정·5시간/주간 reset 구간과 % snapshot의 `as_of`에 대응하는 **이 PC의 토큰 기록 × 모델의 Standard API 단가**만 합산한다. `% × 구독료/상한` 계산은 없다. 환산 뷰는 “API 환산 · 청구 아님 / 같은 구간의 이 PC 기록”을 표시한다. 다른 PC의 사용량과 기록이 없는 과거 사용분을 포함한 전체 계정 비용으로 해석하면 안 된다. 할인·별도 계약·도구 비용까지 재구성한 청구서가 아니며, 단가 근거는 [공식 OpenAI 가격표](https://developers.openai.com/api/docs/pricing)(2026-11-28 확인)다.
 - Orca의 `activeAccountIdsByRuntime.host` 또는 활성 계정 선택과 `providerAccountId`/`workspaceAccountId`를 읽기 전용으로 사용한다. 프로필 로그 폴더는 공용 로그를 가리키는 symlink일 수 있어 **프로필 경로만으로 계정을 판별하지 않는다**.
 - Codex의 `session_meta.account_scoped=true`와 `creator_account_id`가 선택 계정 ID에 일치하는 파일만 허용한다. 요청별 `response_id` 중복을 제거하고, reset−구간 길이부터 snapshot 시각까지의 토큰을 합산한다. 알 수 없는 모델을 조용히 빼서 금액을 낮추지 않는다.
-- 계정 미대응·공유 snapshot·불명확/만료된 reset·10분 넘게 오래된 snapshot·알 수 없는 단가는 **환산불가**, 해당 구간에 대응하는 기록이 없으면 **기록없음**이다. 월간 추정치를 대신 붙이지 않는다.
+- 계정 미대응·공유 snapshot·불명확/만료된 reset·10분 넘게 오래된 snapshot·알 수 없는 단가는 **환산불가**, 해당 구간에 대응하는 기록이 없으면 **값 없음**이다 (다른 쪽의 빈 값 말과 같다). 월간 추정치를 대신 붙이지 않는다.
 
 같은 시각 실데이터에서 전체 Codex 로그 중 명시적인 account-scoped metadata를 가진 파일 6개를 확인했고, 활성 계정과 일치하는 4개만 사용했다. 해당 snapshot의 5시간 및 주간 로컬 subset 환산은 각각 **$3.83**으로 표시됐다. 이 값은 구독 청구액도, 공급자 API Cost의 $0.58에 더할 금액도 아니다. 로그와 snapshot이 갱신되면 변한다.
 

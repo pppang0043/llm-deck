@@ -19,8 +19,6 @@ LV_FONT_DECLARE(font_ko_20);
 // 가로 화면에서는 말하기 버튼을 오른쪽에 세로로 둔다 (홈 화면 마이크 버튼처럼)
 #define TALK_W 72
 
-#define GUIDE_TALL "아래 버튼을 누르고 마이크에 말하세요.\n다 말하면 버튼을 한 번 더 누릅니다."
-#define GUIDE_WIDE "오른쪽 버튼을 누르고 마이크에 말하세요.\n다 말하면 버튼을 한 번 더 누릅니다."
 
 static bool wide = false;  // 가로 화면 (askpanel_layout 이 정한다)
 static lv_obj_t *panel, *state_lbl, *new_btn, *mute_btn, *mute_lbl, *text_box, *q_lbl, *a_lbl, *talk_btn, *talk_lbl;
@@ -227,7 +225,7 @@ void askpanel_build(lv_obj_t *parent) {
   q_lbl = add_label(text_box, "", &font_ko_14, COLOR_DIM);
   lv_label_set_long_mode(q_lbl, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(q_lbl, lv_pct(100));
-  a_lbl = add_label(text_box, GUIDE_TALL, &font_ko_20, lv_color_white());
+  a_lbl = add_label(text_box, "", &font_ko_20, lv_color_white());
   lv_label_set_long_mode(a_lbl, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(a_lbl, lv_pct(100));
 
@@ -263,11 +261,6 @@ void askpanel_layout(int x, int y, int w, int h) {
     lv_obj_set_pos(talk_btn, 0, inner_h - TALK_H);
   }
   lv_obj_set_pos(text_box, 0, 50);
-  // 처음 안내 글은 버튼이 있는 쪽을 가리킨다
-  const char *guide = lv_label_get_text(a_lbl);
-  if (strcmp(guide, GUIDE_TALL) == 0 || strcmp(guide, GUIDE_WIDE) == 0) {
-    lv_label_set_text(a_lbl, wide ? GUIDE_WIDE : GUIDE_TALL);
-  }
   askpanel_refresh();
 }
 

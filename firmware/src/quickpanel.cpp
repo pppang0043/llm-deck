@@ -14,7 +14,7 @@ struct QuickPanel {
   lv_disp_t *display = nullptr;
   lv_obj_t *overlay = nullptr, *sheet = nullptr, *handle = nullptr;
   lv_obj_t *power = nullptr, *power_dialog = nullptr;
-  lv_obj_t *title = nullptr, *close = nullptr, *sleep = nullptr, *drive = nullptr, *pc = nullptr, *hint = nullptr;
+  lv_obj_t *title = nullptr, *close = nullptr, *sleep = nullptr, *drive = nullptr, *pc = nullptr;
   lv_obj_t *sleep_name = nullptr, *sleep_detail = nullptr, *drive_name = nullptr, *drive_detail = nullptr;
   lv_obj_t *pc_name = nullptr, *pc_detail = nullptr;
   lv_obj_t *notices = nullptr, *notice_text = nullptr, *read_all = nullptr, *banner = nullptr, *banner_text = nullptr;
@@ -157,7 +157,7 @@ static void layout(QuickPanel &p) {
   bool narrow = w < 300;
   int button_w = narrow ? 110 : 150, button_h = narrow ? 64 : 48;
   int column_h = button_h * 3 + 16, button_x = 12 + (w - 40) - button_w;
-  lv_obj_set_size(p.sheet, w - 16, LV_MIN(h - 8, 56 + column_h + 52));
+  lv_obj_set_size(p.sheet, w - 16, LV_MIN(h - 8, 56 + column_h + 4));
   lv_obj_set_pos(p.sheet, 8, 4);
   lv_obj_set_size(p.handle, 30, 3);
   lv_obj_set_pos(p.handle, (w - 16 - 30) / 2, 7);
@@ -187,8 +187,6 @@ static void layout(QuickPanel &p) {
     lv_obj_set_width(detail, (detail == p.sleep_detail ? button_w - power_w - 6 : button_w) - 16);
     lv_obj_set_pos(detail, 8, narrow ? 24 : 27);
   }
-  lv_obj_set_pos(p.hint, 12, 56 + column_h + 8);
-  lv_obj_set_width(p.hint, w - 40);
 }
 
 static void build(QuickPanel &p) {
@@ -283,7 +281,6 @@ static void build(QuickPanel &p) {
   lv_label_set_long_mode(p.pc_detail, LV_LABEL_LONG_WRAP);
   lv_obj_add_event_cb(p.pc, pc_clicked, LV_EVENT_CLICKED, nullptr);
   show_pc(p);
-  p.hint = label(p.sheet, "터치 / BOOT 버튼으로 깨우기\n상단을 위로 쓸어 닫기", &font_ko_14, 0x8A939E);
   layout(p);
   lv_obj_add_flag(p.overlay, LV_OBJ_FLAG_HIDDEN);
 }
@@ -375,7 +372,10 @@ lv_obj_t *quickpanel_status_before(lv_obj_t *right) {
     return right;
   }
   lv_label_set_text_fmt(p->status_text, LV_SYMBOL_BELL " %u", count);
+  // 다른 층이라 기준(상태줄)의 바뀐 자리가 아직 반영되지 않았을 수 있다. 낡은 자리에 놓으면 카메라 단추·탭과 겹쳤다
+  lv_obj_update_layout(right);
   lv_obj_align_to(p->status, right, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+  lv_obj_update_layout(p->status);
   lv_obj_clear_flag(p->status, LV_OBJ_FLAG_HIDDEN);
   return p->status;
 }

@@ -19,7 +19,7 @@ LV_FONT_DECLARE(font_ko_20);
 #define SIDE 8
 #define HEAD_H 48         // 대화 화면 위: < 봇, 이름, 상태
 #define FOOT_H 52         // 대화 화면 아래: 말하기, 결정
-#define CARD_H 72         // 봇 목록 한 줄. 이름 20px, 상태 14px
+#define CARD_H 44         // 봇 목록 한 줄: 상태 점, 이름, 오른쪽에 상태 (홈 신호등과 같은 모양)
 #define TAP_H 48          // 결정 창·탭의 누르는 높이
 #define SEND_MS 20000          // 선택지 답: 도우미가 orca CLI 로 보내는 데 보통 1초 안
 #define DICTATE_SEND_MS 90000  // 받아쓰기 답: 녹음을 받아 적고 보내기까지
@@ -71,6 +71,7 @@ static lv_obj_t *tab_btn[2], *view, *list, *talk, *head_name, *head_state, *msgs
 static int view_w = 320, view_h = 178;
 static bool tab_bot = true;  // 봇 탭이 기본이다 (S31 과 같다). 봇이 없으면 세션을 보인다
 static bool visible;
+static bool tabs_on;  // ORCA 화면이 보인다: 상태줄의 탭을 보인다 (세션이 없어 봇 쪽을 숨겨도 탭은 남는다)
 static char open_id[16];  // 대화를 연 봇. 비면 봇 목록
 static int item_at = -1;  // 연 결정 (chat->items 칸)
 static bool auto_decide;  // 봇을 열면 결정이 먼저
@@ -359,7 +360,15 @@ static void add_bubble(char role, const char *text) {
 static void fill_list() {
   lv_obj_clean(list);
   int w = view_w - 2 * SIDE;
-  for (int i = 0; i < bot_n; i++) {
+  // 결정을 기다리는 봇을 위로 (결정 먼저). 나머지는 PC 가 보낸 차례
+  int order[MAX_BOTS], n = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < bot_n; i++) {
+      if ((bots[i].need > 0) == (pass == 0)) order[n++] = i;
+    }
+  }
+  for (int k = 0; k < n; k++) {
+    int i = order[k];
     const Bot &b = bots[i];
     uint32_t color;
     const char *state = state_name(b, &color);
@@ -368,22 +377,25 @@ static void fill_list() {
     lv_obj_add_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     lv_obj_set_size(box, w, CARD_H);
     lv_obj_set_style_radius(box, 8, 0);
-    lv_obj_set_style_bg_color(box, lv_color_hex(0x1C232B), 0);
+    lv_obj_set_style_bg_color(box, lv_color_hex(b.need > 0 ? 0x2A2414 : 0x1C232B), 0);
     lv_obj_set_style_bg_color(box, lv_color_hex(C_LINE), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(box, lv_color_hex(color), 0);
-    lv_obj_set_style_border_width(box, 2, 0);
-    lv_obj_set_style_pad_hor(box, 8, 0);
     lv_obj_add_event_cb(box, on_card, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    char name[96], line[64];
+    lv_obj_t *dot = lv_obj_create(box);
+    plain(dot);
+    lv_obj_set_size(dot, 12, 12);
+    lv_obj_set_style_radius(dot, 6, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 10, 0);
+    char name[96], line[32];
     bot_name(b, name, sizeof(name));
-    lv_obj_set_pos(one_line20(box, C_TEXT, name, w - 20), 0, 8);
-    if (b.need > 0) {
-      snprintf(line, sizeof(line), "결정 대기 %d건 · 눌러서 대화", b.need);
-    } else {
-      snprintf(line, sizeof(line), "%s · 눌러서 대화", state);
-    }
-    lv_obj_set_pos(one_line(box, color, line, w - 20), 0, 42);
+    if (b.need > 0) snprintf(line, sizeof(line), "결정 %d", b.need);
+    else copy(line, sizeof(line), state);
+    lv_obj_t *st = one_line(box, color, line, 84);
+    lv_obj_set_style_text_align(st, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(st, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_align(one_line20(box, C_TEXT, name, w - 32 - 84 - 10), LV_ALIGN_LEFT_MID, 32, 0);
   }
 }
 
@@ -492,12 +504,17 @@ static void fill_decide() {
 // 봇 탭을 그린다. 대화와 결정 창은 바뀌었을 때만 다시 만들어 읽던 자리를 지킨다
 static void redraw() {
   if (!view) return;
-  bool tabs = bot_n > 0, shown = visible && orcabot_tab_shown();
+  bool tabs = bot_n > 0 && tabs_on, shown = visible && orcabot_tab_shown();
   for (int i = 0; i < 2; i++) {
     if (tabs) lv_obj_clear_flag(tab_btn[i], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(tab_btn[i], LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(tab_btn[i], lv_color_hex((i == 0) == orcabot_tab_shown() ? C_ACCENT : C_LINE), 0);
   }
+  // 열린 세션이 없으면 세션 탭을 흐리게 '세션 0' 으로 (들어가도 빈 화면이다)
+  bool no_sessions = orcapanel_session_count() == 0;
+  lv_obj_t *session_lbl = lv_obj_get_child(tab_btn[1], 0);
+  set_text(session_lbl, no_sessions ? "세션 0" : "세션");
+  lv_obj_set_style_text_color(session_lbl, lv_color_hex(no_sessions && orcabot_tab_shown() ? C_DIM : C_TEXT), 0);
   if (!shown) {
     lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
     return;
@@ -835,6 +852,21 @@ void orcabot_show(bool on) {
   redraw();
 }
 
+void orcabot_show_tabs(bool on) {
+  tabs_on = on;
+  redraw();
+}
+
+void orcabot_place_tabs(int x, int y, int w, int h) {
+  if (!view) return;
+  int tab_w = (w - 6) / 2;
+  for (int i = 0; i < 2; i++) {
+    lv_obj_set_size(tab_btn[i], tab_w, h);
+    lv_obj_set_pos(tab_btn[i], x + i * (tab_w + 6), y);
+    lv_obj_set_width(lv_obj_get_child(tab_btn[i], 0), tab_w - 8);
+  }
+}
+
 void orcabot_refresh() { redraw(); }
 
 void orcabot_build(lv_obj_t *panel) {
@@ -847,8 +879,8 @@ void orcabot_build(lv_obj_t *panel) {
     return;
   }
   for (int i = 0; i < 2; i++) {
-    tab_btn[i] = button(panel, C_LINE, i ? "세션" : "봇", 148, 44);
-    lv_obj_set_pos(tab_btn[i], SIDE + i * 154, 3);
+    // 탭은 상태줄 안에 둔다 (S31 처럼 '< ORCA [봇][세션]' 한 줄). 자리는 ui.cpp 가 orcabot_place_tabs 로 정한다
+    tab_btn[i] = button(lv_obj_get_parent(panel), C_LINE, i ? "세션" : "봇", 88, 32);
     lv_obj_set_ext_click_area(tab_btn[i], 4);
     lv_obj_set_style_text_font(lv_obj_get_child(tab_btn[i], 0), &font_ko_20, 0);
     lv_obj_add_event_cb(tab_btn[i], on_tab, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -904,13 +936,7 @@ void orcabot_layout(int w, int h) {
   if (!view) return;
   view_w = w, view_h = h;
   int width = w - 2 * SIDE;
-  int tab_w = (w - 2 * SIDE - 8) / 2;
-  for (int i = 0; i < 2; i++) {
-    lv_obj_set_size(tab_btn[i], tab_w, 44);
-    lv_obj_set_pos(tab_btn[i], SIDE + i * (tab_w + 8), 3);
-    lv_obj_set_width(lv_obj_get_child(tab_btn[i], 0), tab_w - 8);
-  }
-  lv_obj_set_pos(view, 0, ORCABOT_TAB_H);
+  lv_obj_set_pos(view, 0, 0);
   lv_obj_set_size(view, w, h);
   lv_obj_set_size(list, w, h);
   lv_obj_set_size(talk, w, h);

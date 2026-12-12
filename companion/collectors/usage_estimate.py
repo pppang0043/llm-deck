@@ -141,7 +141,7 @@ def collect(pages: list, data: dict | None) -> dict | None:
                 if start <= ts <= end:
                     matching.append(usd)
             if not matching:
-                values[label] = "기록없음"
+                values[label] = "값 없음"
             elif all(usd is not None for usd in matching):
                 values[label] = fmt_usd(sum(matching))
         columns.append((provenance.get("title") or page["name"], values))

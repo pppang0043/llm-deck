@@ -77,6 +77,7 @@ static lv_obj_t *bat_bolt;
 static lv_obj_t *bat_lbl;
 static lv_obj_t *wifi_icon;
 static lv_obj_t *wifi_bar[4];
+static int wifi_bars = -1;  // Wi-Fi 신호 칸 수 (-1 = 붙어 있지 않음). 보일지는 layout_status_right 가 정한다
 static char clock_date[24] = "";
 static char clock_time[8] = "";
 static bool waiting = true;
@@ -258,6 +259,12 @@ static void hist_build() {
   lv_obj_add_flag(hist_panel, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_clear_flag(hist_panel, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(hist_panel, hist_close, LV_EVENT_CLICKED, NULL);
+  // 다른 화면처럼 오른쪽으로 밀어도 닫힌다 (누르면 닫힘 안내 글은 뺐다)
+  lv_obj_add_event_cb(hist_panel, [](lv_event_t *e) {
+    if (lv_indev_get_gesture_dir(lv_indev_get_act()) != LV_DIR_RIGHT) return;
+    hist_close(e);
+    lv_indev_wait_release(lv_indev_get_act());
+  }, LV_EVENT_GESTURE, NULL);
 
   hist_title = add_label(hist_panel, "", &font_ko_20, COLOR_ACCENT);
   lv_obj_align(hist_title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -330,9 +337,9 @@ static void hist_fill_day(char *note, size_t size) {
     }
   }
   if (known == 0) {
-    snprintf(note, size, "아직 기록이 없습니다 (10분마다 모읍니다).\n누르면 닫힘");
+    snprintf(note, size, "아직 기록이 없습니다 (10분마다 모읍니다)");
   } else {
-    snprintf(note, size, "최고 %d%%, 지금 %d%%. 누르면 닫힘", peak, last);
+    snprintf(note, size, "최고 %d%%, 지금 %d%%", peak, last);
   }
 }
 
@@ -356,10 +363,10 @@ static void hist_fill_week(char *note, size_t size) {
     lv_obj_set_style_text_color(lbl, color, 0);
   }
   if (s.best_day < 0) {
-    snprintf(note, size, "최근 7일 쓴 기록이 아직 없습니다.\n막대는 하루 동안 오른 %%. 누르면 닫힘");
+    snprintf(note, size, "최근 7일 쓴 기록이 아직 없습니다.\n막대는 하루 동안 오른 %%");
     return;
   }
-  snprintf(note, size, "가장 많이 쓴 날: %s요일 (+%d%%)\n가장 많이 쓴 시간대: %d~%d시\n7일 동안 +%d%%. 누르면 닫힘",
+  snprintf(note, size, "가장 많이 쓴 날: %s요일 (+%d%%)\n가장 많이 쓴 시간대: %d~%d시\n7일 동안 +%d%%",
            WDAY_NAMES[s.day_wday[s.best_day]], s.day[s.best_day], s.best_hour, (s.best_hour + 2) % 24, s.total);
 }
 
@@ -381,7 +388,7 @@ static void hist_render() {
   lv_label_set_text(hist_mode_lbl, hist_week_mode ? "24시간" : "7일");
   lv_obj_update_layout(hist_mode_btn);
   int btn_w = lv_obj_get_width(hist_mode_btn);
-  lv_label_set_text_fmt(hist_title, "%s %s", hist_key.service, hist_key.label);
+  lv_label_set_text_fmt(hist_title, "%s · %s", hist_key.label, hist_key.service);  // 긴 서비스(계정) 이름은 뒤에서 잘린다
   lv_label_set_long_mode(hist_title, LV_LABEL_LONG_DOT);
   lv_obj_set_width(hist_title, display_width() - 20 - btn_w - 6);
   lv_obj_set_height(hist_title, lv_font_get_line_height(&font_ko_20));
@@ -1294,9 +1301,23 @@ static void render_usage();
 // 왼쪽 연결 방식 글자(와 PC 마이크 표시)와 겹치면 날짜를 빼고 시각만 보인다.
 static void layout_status_right() {
   lv_obj_t *scr = lv_scr_act();
+  // ORCA 에 봇이 있으면 상태줄이 곧 ORCA 제목 줄이다: [뒤로] [봇][세션] ... 신호·건전지 (S31 '< ORCA [봇][세션]' 한 줄)
+  bool orca_head = view == VIEW_ORCA && orcabot_tabs();
+  if (orca_head) {
+    lv_obj_add_flag(status_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (cam_btn) lv_obj_add_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(status_lbl, LV_OBJ_FLAG_HIDDEN);
+    if (cam_btn && view != VIEW_HOME) lv_obj_clear_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
+  }
   int left_end = pcmic_place(status_lbl);
   bool narrow = display_width() < 300;
-  bool compact = (quickpanel_unread_count() && narrow) || (narrow && cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN));
+  bool cam_on = cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
+  // 알림 종이 있으면 카메라 단추 자리가 모자라 배터리 % 를 뺀다 (없으면 카메라 단추가 종 위에 겹쳤다).
+  // ORCA 탭 줄에서는 탭 자리를 위해 Wi-Fi 막대도 뺀다
+  bool compact = orca_head || (quickpanel_unread_count() && (narrow || cam_on)) || (narrow && cam_on);
+  if (wifi_bars >= 0 && !orca_head) lv_obj_clear_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_width(rotate_btn, compact || narrow ? 36 : 48);
   lv_obj_align(rotate_btn, LV_ALIGN_TOP_RIGHT, -2, 2);
   lv_obj_t *right = rotate_btn;
@@ -1315,6 +1336,13 @@ static void layout_status_right() {
     right = wifi_icon;
   }
   right = quickpanel_status_before(right);
+  if (orca_head) {
+    lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(scr);
+    int x = lv_obj_get_x(back_btn) + lv_obj_get_width(back_btn) + 6;
+    orcabot_place_tabs(x, 2, lv_obj_get_x(right) - 6 - x, STATUS_H - 4);
+    return;
+  }
 
   char text[40];
   lv_obj_clear_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -1449,14 +1477,11 @@ void ui_set_wifi(int bars) {
   UI_LOOP_ONLY();
   static int shown = -2;
   if (bars == shown) return;
-  shown = bars;
-  if (bars < 0) {
-    lv_obj_add_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN);
-  } else {
+  shown = wifi_bars = bars;
+  if (bars >= 0) {
     // 1칸 이하는 미러링이 끊기기 쉬운 세기라 주황으로
     lv_color_t on = bars <= 1 ? COLOR_WARN : lv_color_white();
     for (int i = 0; i < 4; i++) lv_obj_set_style_bg_color(wifi_bar[i], i < bars ? on : lv_color_hex(0x3A424C), 0);
-    lv_obj_clear_flag(wifi_icon, LV_OBJ_FLAG_HIDDEN);
   }
   layout_status_right();
 }
@@ -1509,6 +1534,19 @@ void ui_set_usage(JsonArrayConst services) {
   lv_timer_resume(usage_timer);
 }
 
+// 표의 값이 모두 '미설정'(API 키 없음)인 페이지. 넘겨 봐도 볼 것이 없어 빼고, 키를 넣으면 다시 나온다
+static bool all_unset(JsonObjectConst svc) {
+  JsonArrayConst table = svc["table"];
+  if (table.size() < 2) return false;
+  for (size_t r = 1; r < table.size(); r++) {
+    JsonArrayConst row = table[r];
+    for (size_t c = 1; c < row.size(); c++) {
+      if (strcmp(row[c] | "", "미설정") != 0) return false;
+    }
+  }
+  return true;
+}
+
 // 서비스 페이지들을 tv 의 first_row 줄부터 만든다. 다음 빈 줄 번호를 돌려주고, 옆 페이지가 있는 줄을 side_rows 에 표시한다.
 // 원래 화면이면 첫 페이지 제목 옆에 나눠 쓰기 버튼을 둔다 (기기 화면은 위쪽 줄에 따로 있다).
 static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool main_screen, uint32_t *side_rows,
@@ -1522,6 +1560,7 @@ static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool mai
   lv_obj_t *prev = nullptr;  // 바로 앞 페이지 (옆 페이지가 오면 오른쪽으로도 넘기게 한다)
   *side_rows = 0;
   for (JsonObjectConst svc : services) {
+    if (all_unset(svc)) continue;
     if (limits >= 2 && is_limits_page(svc)) {
       if (limits_done) continue;
       limits_done = true;
@@ -1569,8 +1608,9 @@ static uint8_t build_usage_pages(lv_obj_t *tv, JsonArrayConst services, bool mai
     for (JsonObjectConst bar : svc["bars"].as<JsonArrayConst>()) {
       add_gauge(page, svc["name"] | "?", bar);
     }
+    // 줄 이름(계정 이름)은 작은 글자로: 20px 이름과 값이 오른쪽 받아쓰기 띠 옆 폭을 넘어 이름이 두 줄로 꺾였다
     for (JsonArrayConst row : svc["rows"].as<JsonArrayConst>()) {
-      add_row(page, row[0] | "", &font_ko_20, COLOR_DIM, row[1] | "", &font_ko_20,
+      add_row(page, row[0] | "", &font_ko_14, COLOR_DIM, row[1] | "", &font_ko_20,
               lv_color_white());
     }
     if (!side) index++;

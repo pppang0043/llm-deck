@@ -383,7 +383,7 @@ static void apply_filter() {
 
 static const char *empty_text() {
   if (open_error) return open_error;
-  if (!storage_ready()) return "SD 카드가 없습니다";
+  if (!storage_ready()) return "SD 카드를 읽지 못합니다\n설정 > SD 카드에서 확인";  // 없음과 FAT32 아님을 구분하지 못한다
   if (filter == FILTER_PHOTOS) return "SD 카드에 사진이 없습니다";
   if (filter == FILTER_VIDEOS) return "SD 카드에 동영상이 없습니다";
   return "SD 카드에 사진·동영상이 없습니다";
