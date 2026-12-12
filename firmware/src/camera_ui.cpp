@@ -4,6 +4,7 @@
 #include <freertos/idf_additions.h>
 #include <lvgl.h>
 
+#include "alerts.h"
 #include "camera.h"
 #include "display.h"
 #include "gallery.h"
@@ -371,6 +372,7 @@ static void scan_qr_found(char *text) {
   Serial.printf("[scan] QR read on device in %lu ms after %lu shots (%u bytes%s)\n",
                 (unsigned long)(millis() - scan_started), (unsigned long)scan_frames, (unsigned)n,
                 sent ? ", sent to PC" : "");
+  alerts_sound("mic_on");  // 읽었다는 짧은 알림음 (스피커가 있으면 기기 쪽, 없으면 사용 중 PC)
   scan_done_at = millis();
   scan_stop(msg, 5000);
 }
@@ -431,6 +433,7 @@ void camera_ui_scan_result(const char *text) {
   if (!scanning) return;  // 멈춘 뒤 늦게 온 결과
   Serial.printf("[scan] found in %lu ms after %lu shots\n", (unsigned long)(millis() - scan_started),
                 (unsigned long)scan_frames);
+  alerts_sound("mic_on");  // 읽었다는 짧은 알림음
   scan_done_at = millis();
   scan_stop(text, 5000);
 }

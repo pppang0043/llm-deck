@@ -284,6 +284,12 @@ class PhotoReceiver:
             if not found:
                 return
             self.pending_toast = self._deliver(path.name, found)
+            try:
+                import sounds
+
+                sounds.Sounds({}).play("mic_on")  # 저장 사진은 기기 스캔 알림음이 없으므로 PC 에서 짧게 알린다
+            except Exception:
+                pass
 
         threading.Thread(target=run, daemon=True).start()
 
