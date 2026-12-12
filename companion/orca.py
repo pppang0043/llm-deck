@@ -257,9 +257,14 @@ def find_orca() -> str | None:
 
 # Windows: orca.exe 실행을 막거나 늦추는 보안 프로그램을 피하려고 CLI 와 같은 pipe 요청을 쓴다.
 CLI_CLIENT = {"id": "orca-cli", "type": "desktop"}
-READ_METHODS = ("worktree.ps", "terminal.list", "agent.list")
+# Mac 은 이 읽기만 소켓으로 직접 묻는다. 봇 CLI(`orca bot list`)는 앞선 호출이 멈추면 다음 호출도
+# 30초를 넘기고, 도우미가 봇을 비워 S3 가 "열린 세션이 없습니다"가 된다 (2026-12-12).
+READ_METHODS = ("worktree.ps", "terminal.list", "agent.list", "agent.read",
+                "bots.list", "bots.chats", "bots.items.list")
 DONE_STATES = ("waiting", "awaiting-input", "done")  # 펌웨어 orcapanel.cpp 의 is_waiting
 SUMMARY_CHARS = 40
+# CLI --status 말 -> 소켓 bots.items.list 의 저장 이름
+ITEM_STATUS = {"needs-you": "needs_you", "in-progress": "working", "in_progress": "working"}
 
 
 def _rpc_request(args: tuple) -> tuple[str, dict] | None:
@@ -269,6 +274,21 @@ def _rpc_request(args: tuple) -> tuple[str, dict] | None:
         return "terminal.list", {"includeVisualLayouts": False}
     if args == ("agent", "list"):
         return "agent.list", {}
+    if len(args) >= 3 and args[:2] == ("agent", "read"):
+        params: dict = {"id": args[2]}
+        if len(args) >= 5 and args[3] == "--limit":
+            try:
+                params["limit"] = int(args[4])
+            except ValueError:
+                return None
+        return "agent.read", params
+    if args == ("bot", "list"):
+        return "bots.list", {}
+    if len(args) == 4 and args[:3] == ("bot", "chats", "--bot"):
+        return "bots.chats", {"bot": args[3]}
+    if len(args) == 7 and args[:4] == ("bot", "item", "list", "--bot") and args[5] == "--status":
+        statuses = [ITEM_STATUS.get(part, part) for part in args[6].split(",") if part]
+        return "bots.items.list", {"bot": args[4], "statuses": statuses}
     if len(args) == 4 and args[:3] == ("terminal", "switch", "--terminal"):
         return "terminal.focus", {"terminal": args[3], "navigation": "host"}
     if len(args) >= 5 and args[:3] == ("terminal", "send", "--terminal"):
@@ -662,6 +682,7 @@ class Orca:
         self.workdirs: list[str] = []
         self.state: dict | None = None
         self.bots: list[dict] = []
+        self._bot_ids: dict[str, str] = {}  # 이름(소문자)·id -> 봇 id. 소켓 bots.chats 는 이름을 받지 않는다
         self.bots_at = 0.0
         self.bot_chat_at = 0.0
         self.chat_bot: str | None = None  # 기기에서 고른 봇 줄 id. 그 봇의 대화를 보낸다
@@ -696,15 +717,43 @@ class Orca:
             threading.Thread(target=self._poll, daemon=True).start()
             threading.Thread(target=self._watch_tab, daemon=True).start()
 
+    def _remember_bots(self, result: dict | None) -> None:
+        if not isinstance(result, dict):
+            return
+        for bot in result.get("bots") or []:
+            bot_id, name = bot.get("id"), bot.get("name")
+            if isinstance(bot_id, str) and bot_id:
+                self._bot_ids[bot_id] = bot_id
+                if isinstance(name, str) and name:
+                    self._bot_ids[name.lower()] = bot_id
+
+    def _bot_id(self, selector: str) -> str | None:
+        found = self._bot_ids.get(selector) or self._bot_ids.get(selector.lower())
+        if found:
+            return found
+        status, result = _pipe_call("bots.list", {}, 5)
+        if status == "answered":
+            self._remember_bots(result)
+        return self._bot_ids.get(selector) or self._bot_ids.get(selector.lower())
+
     def _run(self, *args: str, timeout: float = 30) -> dict | None:
         if self.env and args and args[0] in ("bot", "agent", "orchestration"):
             args = (*args, "--environment", self.env)
         # 보낸 입력은 응답을 잃어도 다시 보내지 않는다 (중복 입력 방지).
         request = _rpc_request(args)
+        if request and "bot" in request[1]:
+            bot_id = self._bot_id(str(request[1]["bot"]))
+            if bot_id:
+                params = {k: v for k, v in request[1].items() if k != "bot"}
+                request = request[0], {**params, "botId": bot_id}
+            else:
+                request = None
         # Mac 은 2초마다 하는 상태 읽기만 직접 묻는다 (CLI 는 한 번에 코어를 0.2초쯤 쓴다). 입력은 CLI 로 보낸다
         if request and (sys.platform == "win32" or request[0] in READ_METHODS):
             status, result = _pipe_call(*request, timeout)
             if status == "answered" or (status == "lost" and request[0] == "terminal.send"):
+                if request[0] == "bots.list":
+                    self._remember_bots(result)
                 return result
         if self.cli is None:
             self.cli = find_orca()
@@ -721,7 +770,10 @@ class Orca:
             data = json.loads(out.stdout)
         except ValueError:
             return None
-        return data.get("result") if data.get("ok") else None
+        result = data.get("result") if data.get("ok") else None
+        if args[:2] == ("bot", "list"):
+            self._remember_bots(result)
+        return result
 
     def _poll(self) -> None:
         while True:
@@ -1005,11 +1057,15 @@ class Orca:
     def _read_bots(self) -> None:
         got = self._run("bot", "list")
         if got is None:  # 봇 명령이 없는 옛 ORCA 면 봇 없이 간다
-            if self.env and not self.bots_error:
-                print(f"[orca] {self.env} ORCA 에 닿지 않아 봇을 숨깁니다")
-            # 다른 PC 가 꺼졌으면 옛 결정에 답하지 않게 결정을 숨기고 이유를 보인다
-            self.bots_error = f"{self.env} ORCA 에 닿지 않습니다 ({self.env} 이 꺼졌거나 잠들었습니다)" if self.env else ""
-            self.bots = []
+            if self.env:
+                if not self.bots_error:
+                    print(f"[orca] {self.env} ORCA 에 닿지 않아 봇을 숨깁니다")
+                # 다른 PC 가 꺼졌으면 옛 결정에 답하지 않게 결정을 숨기고 이유를 보인다
+                self.bots_error = f"{self.env} ORCA 에 닿지 않습니다 ({self.env} 이 꺼졌거나 잠들었습니다)"
+                self.bots = []
+                return
+            # 로컬 읽기가 잠깐 실패해도 이미 보이던 봇은 남긴다. 비우면 세션 탭만 남아
+            # 터미널이 없는 지금 ORCA 에서는 "열린 세션이 없습니다"가 된다.
             return
         self.bots_error = ""
         bots = [dict(b) for b in got.get("bots", []) if b.get("name") and b.get("id") and not b.get("paused")]

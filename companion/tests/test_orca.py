@@ -510,6 +510,10 @@ def test_bots_listed_first_with_home_state(o):
     assert ("bot", "item", "list", "--bot", "IOT", "--status", "needs-you") in calls
     o._read()
     assert sum(1 for c in calls if c[:2] == ("bot", "list")) == 1
+    # 봇 목록을 한 번 못 읽어도 이미 보이던 봇은 남긴다 (CLI 가 멈추면 S3 가 빈 세션 화면이 되던 것)
+    o._run = lambda *a, **k: None if a[:2] == ("bot", "list") else bot_run(MAIN_TERM, [])(*a, **k)
+    o.bots_at = 0
+    assert [r["id"] for r in o._read()["list"]][0] == "bot_13ee4d72"
     # 숨긴 봇은 빠지고, 봇이 살아 있는 동안 숨긴 목록에 남는다
     o.hide("bot_13ee4d72")
     assert [r["id"] for r in o._read()["list"]] == ["main1"]
