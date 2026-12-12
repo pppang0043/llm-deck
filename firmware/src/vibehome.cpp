@@ -368,14 +368,16 @@ void vibehome_layout(int w, int h) {
   }
   lv_obj_set_pos(lights, 0, 20);
   lv_obj_set_size(lights, box_w, apps_y - 20);
+  // 가로 화면은 4줄 + '외 N개'(15px)가 앱 줄 위에 다 들어가게 줄 간격을 줄인다
+  int pitch = min(ROW_H, (apps_y - 20 - 15 - 2) / LIGHT_ROWS);
   for (int i = 0; i < LIGHT_ROWS; i++) {
-    lv_obj_set_size(rows[i], box_w, ROW_H - 2);
-    lv_obj_set_pos(rows[i], 0, i * ROW_H);
+    lv_obj_set_size(rows[i], box_w, pitch - 2);
+    lv_obj_set_pos(rows[i], 0, i * pitch);
     lv_obj_set_width(names[i], box_w - 110);
     lv_obj_align(names[i], LV_ALIGN_LEFT_MID, 20, 0);
     lv_obj_align(states[i], LV_ALIGN_RIGHT_MID, -2, 0);
   }
-  lv_obj_set_pos(more_lbl, 20, LIGHT_ROWS * ROW_H);
+  lv_obj_set_pos(more_lbl, 20, LIGHT_ROWS * pitch);
   lv_obj_align(empty_lbl, LV_ALIGN_CENTER, 0, 0);
   int dw = lv_disp_get_hor_res(nullptr), dh = lv_disp_get_ver_res(nullptr);
   const int16_t pos[4][4] = {{0, 0, (int16_t)dw, EDGE}, {0, (int16_t)(dh - EDGE), (int16_t)dw, EDGE},
