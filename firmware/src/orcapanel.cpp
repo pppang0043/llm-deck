@@ -31,13 +31,13 @@ LV_FONT_DECLARE(font_ko_20);
 #define HEAD_H 20  // 버튼 위 프로젝트 이름 자리
 #define GAP 6
 // 세션을 띄우면 아래에서 세션 버튼 위에 겹쳐 뜨는 키 팝업 (버튼을 여러 칸으로)
-#define POP_BTN_H 32
+#define POP_BTN_H 42
 #define POP_BTN_MIN_W 52  // 버튼이 이보다 좁아지지 않는다. 줄에 다 안 들어가면 그 줄을 옆으로 밀어 본다
 #define POP_FIT_MAX 5     // 버튼이 이만큼 이하인 줄은 밀지 않고 한 화면에 다 넣는다 (넘치면 버튼을 줄인다)
 // 위치 조정: 줄이 넘치면 옆으로 밀지 않고 접어 모든 자리가 보인다. 버튼 16개가 어떻게 놓여도 화면 안에 든다
 // (가로 320x208: 5칸, 가장 높을 때 202px. 세로 240x288: 3칸, 262px)
 #define POP_MOVE_CELL_MIN 54
-#define POP_MOVE_BTN_H 26
+#define POP_MOVE_BTN_H 36
 #define POP_MOVE_EMPTY_H 16  // 빈 줄. 놓을 줄은 가장 가까운 줄이라 낮아도 잘 들어간다
 #define POP_DRAG_START 10  // 이만큼 내려야 끌기 (그 전에는 버튼 누르기)
 #define POP_DRAG_CLOSE 40  // 놓을 때 이만큼 내렸으면 닫는다
@@ -46,7 +46,7 @@ LV_FONT_DECLARE(font_ko_20);
 #define ALERT_QUIET_MS 60000  // 한 세션의 같은 알림은 이만큼 안에 다시 내지 않는다 (상태가 오락가락할 때)
 // 권한 요청은 허용한 뒤 곧바로 다음 명령을 또 묻는 일이 흔해 길게 막지 않는다. 그 사이에도 아래 띠는 떠 있다
 #define ASK_QUIET_MS 5000
-#define ASK_STRIP_H 34  // 권한 요청이 있는 동안 화면 아래에 남는 띠
+#define ASK_STRIP_H 44  // 권한 요청이 있는 동안 화면 아래에 남는 띠
 
 struct Session {
   char id[12];
@@ -331,7 +331,7 @@ static void build_qr() {
 
 // 가운데에 뜬다. 보이는 버튼들이 폭을 나눠 쓴다
 static void place_qr() {
-  int w = LV_MIN(area_w - 24, 320), h = 112;
+  int w = LV_MIN(area_w - 24, 320), h = 140;
   lv_obj_set_size(qr, w, h);
   lv_obj_align(qr, LV_ALIGN_CENTER, 0, 0);
   lv_obj_set_width(qr_title, w - 16 - 28);
@@ -350,8 +350,8 @@ static void place_qr() {
 // 버튼 글자: 버튼에 들어가는 만큼(세 줄까지), 넘치면 ... 으로. 짧으면 버튼 가운데에.
 static void set_btn_text(lv_obj_t *lbl, const char *text) {
   lv_point_t size;
-  lv_txt_get_size(&size, text, &font_ko_14, 0, 0, label_w, LV_TEXT_FLAG_NONE);
-  int line = lv_font_get_line_height(&font_ko_14);
+  lv_txt_get_size(&size, text, &font_ko_20, 0, 0, label_w, LV_TEXT_FLAG_NONE);
+  int line = lv_font_get_line_height(&font_ko_20);
   int max_h = LV_MIN(3, LV_MAX(1, (btn_h - 12) / line)) * line;
   bool cut = size.y > max_h;
   lv_label_set_long_mode(lbl, cut ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
@@ -739,7 +739,7 @@ static void add_pop_btn(int row, const PopItem *item) {
   lv_obj_add_event_cb(b, pop_move_event, LV_EVENT_PRESSING, NULL);
   lv_obj_add_event_cb(b, pop_move_event, LV_EVENT_RELEASED, NULL);
   lv_obj_add_event_cb(b, pop_move_event, LV_EVENT_PRESS_LOST, NULL);
-  lv_obj_t *lbl = add_label(b, item->name, &font_ko_14, lv_color_white());
+  lv_obj_t *lbl = add_label(b, item->name, &font_ko_20, lv_color_white());
   lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);  // 한 줄로, 넘치면 ...
   lv_obj_set_size(lbl, LV_PCT(100), lv_font_get_line_height(&font_ko_14));
   lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
@@ -1782,7 +1782,7 @@ void orcapanel_build(lv_obj_t *parent) {
       lv_obj_add_event_cb(p.btn[k], btn_event, LV_EVENT_CLICKED, NULL);
       lv_obj_add_event_cb(p.btn[k], btn_event, LV_EVENT_PRESSED, NULL);
       lv_obj_add_event_cb(p.btn[k], btn_long_event, LV_EVENT_LONG_PRESSED, NULL);
-      p.lbl[k] = add_label(p.btn[k], "", &font_ko_14, lv_color_white());
+      p.lbl[k] = add_label(p.btn[k], "", &font_ko_20, lv_color_white());
       lv_obj_set_style_text_align(p.lbl[k], LV_TEXT_ALIGN_CENTER, 0);
       lv_label_set_long_mode(p.lbl[k], LV_LABEL_LONG_DOT);
       lv_obj_add_flag(p.btn[k], LV_OBJ_FLAG_HIDDEN);
@@ -1840,6 +1840,10 @@ void orcapanel_layout(int x, int y, int w, int h) {
   }
   lay_out_pages();      // 한 줄 칸 수가 바뀌었을 수 있다
   orcapanel_refresh();  // 글자 폭이 바뀌었다
+}
+
+bool orcapanel_sessions_at_start() {
+  return pager && lv_obj_get_scroll_x(pager) <= 8;
 }
 
 void orcapanel_show(bool on) {

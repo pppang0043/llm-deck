@@ -14,7 +14,7 @@ LV_FONT_DECLARE(font_ko_14);
 #define STALE_MS 60000
 #define SEEN_MS 300000  // 이만큼 요약을 못 받으면 불빛을 끄고 결정을 숨긴다
 #define BTN_H 44        // 손가락 크기 (규격 3.2)
-#define ROW_H 28
+#define ROW_H 32
 #define LIGHT_ROWS 4
 #define EDGE 4
 #define PAD 6
@@ -347,7 +347,7 @@ void vibehome_build(lv_obj_t *home, void (*on_app)(int index)) {
   lv_timer_create(tick, 100, nullptr);
 }
 
-// 가로(320×208)에도 들어가게: 머리 18, 질문 2줄, 선택지 44, 고정 줄 44, 앱 줄 40
+// 가로 화면에 들어가게: 머리 18, 질문 2줄, 선택지 44, 고정 줄 44, 앱 줄 42
 void vibehome_layout(int w, int h) {
   if (!box) return;
   box_w = w - 2 * PAD;
@@ -359,11 +359,11 @@ void vibehome_layout(int w, int h) {
   lv_obj_align(summary, LV_ALIGN_TOP_RIGHT, 0, 0);
   lv_obj_set_pos(gist, 0, 20);
   lv_obj_set_size(gist, box_w, 38);
-  int apps_y = box_h - 40;
+  int apps_y = box_h - 42;
   place_row(fixed, nullptr, 3, apps_y - BTN_H - PAD);
   for (int i = 0; i < 3; i++) {
     int aw = (box_w - PAD * 2) / 3;
-    lv_obj_set_size(apps[i], aw, 38);
+    lv_obj_set_size(apps[i], aw, 40);
     lv_obj_set_pos(apps[i], i * (aw + PAD), apps_y);
   }
   lv_obj_set_pos(lights, 0, 20);

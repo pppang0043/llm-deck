@@ -17,7 +17,7 @@ LV_FONT_DECLARE(font_ko_20);
 #define COLOR_TALKING lv_color_hex(0xC8372D)
 #define TALK_H 56
 // 가로 화면에서는 말하기 버튼을 오른쪽에 세로로 둔다 (홈 화면 마이크 버튼처럼)
-#define TALK_W 60
+#define TALK_W 72
 
 #define GUIDE_TALL "아래 버튼을 누르고 마이크에 말하세요.\n다 말하면 버튼을 한 번 더 누릅니다."
 #define GUIDE_WIDE "오른쪽 버튼을 누르고 마이크에 말하세요.\n다 말하면 버튼을 한 번 더 누릅니다."
@@ -200,16 +200,16 @@ void askpanel_build(lv_obj_t *parent) {
   state_lbl = add_label(panel, "", &font_ko_14, COLOR_DIM);
 
   new_btn = lv_btn_create(panel);
-  lv_obj_set_size(new_btn, 68, 28);
+  lv_obj_set_size(new_btn, 88, 44);
   lv_obj_set_style_bg_color(new_btn, COLOR_ROW, 0);
   lv_obj_set_style_shadow_width(new_btn, 0, 0);
   lv_obj_set_style_pad_all(new_btn, 0, 0);
   lv_obj_add_event_cb(new_btn, new_event, LV_EVENT_CLICKED, NULL);
-  lv_obj_center(add_label(new_btn, "새 대화", &font_ko_14, lv_color_white()));
+  lv_obj_center(add_label(new_btn, "새 대화", &font_ko_20, lv_color_white()));
 
   // 음소거 (기본). 풀면 답이 다 나온 뒤 PC 가 소리로 읽어 준다.
   mute_btn = lv_btn_create(panel);
-  lv_obj_set_size(mute_btn, 40, 28);
+  lv_obj_set_size(mute_btn, 52, 44);
   lv_obj_set_style_shadow_width(mute_btn, 0, 0);
   lv_obj_set_style_pad_all(mute_btn, 0, 0);
   lv_obj_add_event_cb(mute_btn, mute_event, LV_EVENT_CLICKED, NULL);
@@ -251,18 +251,18 @@ void askpanel_layout(int x, int y, int w, int h) {
   lv_obj_align_to(mute_btn, new_btn, LV_ALIGN_OUT_LEFT_MID, -6, 0);
   // 상태 글자는 제목과 음소거 버튼 사이에 (좁으면 끝을 줄인다)
   lv_label_set_long_mode(state_lbl, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(state_lbl, inner_w - 48 - 68 - 6 - 40 - 6);
+  lv_obj_set_width(state_lbl, inner_w - 48 - 88 - 6 - 52 - 6);
   wide = w > h;
   if (wide) {
-    lv_obj_set_size(text_box, inner_w - TALK_W - 8, inner_h - 34);
-    lv_obj_set_size(talk_btn, TALK_W, inner_h - 34);
-    lv_obj_set_pos(talk_btn, inner_w - TALK_W, 34);
+    lv_obj_set_size(text_box, inner_w - TALK_W - 8, inner_h - 50);
+    lv_obj_set_size(talk_btn, TALK_W, inner_h - 50);
+    lv_obj_set_pos(talk_btn, inner_w - TALK_W, 50);
   } else {
-    lv_obj_set_size(text_box, inner_w, inner_h - 34 - TALK_H - 8);
+    lv_obj_set_size(text_box, inner_w, inner_h - 50 - TALK_H - 8);
     lv_obj_set_size(talk_btn, inner_w, TALK_H);
     lv_obj_set_pos(talk_btn, 0, inner_h - TALK_H);
   }
-  lv_obj_set_pos(text_box, 0, 34);
+  lv_obj_set_pos(text_box, 0, 50);
   // 처음 안내 글은 버튼이 있는 쪽을 가리킨다
   const char *guide = lv_label_get_text(a_lbl);
   if (strcmp(guide, GUIDE_TALL) == 0 || strcmp(guide, GUIDE_WIDE) == 0) {

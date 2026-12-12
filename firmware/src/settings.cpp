@@ -361,7 +361,7 @@ static lv_obj_t *add_info(lv_obj_t *parent, const char *title) {
 
 static lv_obj_t *add_switch(lv_obj_t *row, bool on, lv_event_cb_t cb, void *user = nullptr) {
   lv_obj_t *sw = lv_switch_create(row);
-  lv_obj_set_size(sw, 50, 28);
+  lv_obj_set_size(sw, 58, 34);
   lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
   set_checked(sw, on);
   lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, user);
@@ -372,8 +372,9 @@ static lv_obj_t *add_button(lv_obj_t *row, const char *text, lv_event_cb_t cb, l
                             bool danger = false) {
   lv_obj_t *btn = lv_btn_create(row);
   lv_obj_set_style_shadow_width(btn, 0, 0);
-  lv_obj_set_style_pad_hor(btn, 10, 0);
-  lv_obj_set_style_pad_ver(btn, 6, 0);
+  lv_obj_set_style_pad_hor(btn, 14, 0);
+  lv_obj_set_style_pad_ver(btn, 10, 0);
+  lv_obj_set_style_min_height(btn, 44, 0);
   if (danger) lv_obj_set_style_bg_color(btn, COLOR_DANGER, 0);
   lv_obj_align(btn, LV_ALIGN_RIGHT_MID, 0, 0);
   lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
@@ -429,9 +430,9 @@ static lv_obj_t *add_sub_page(lv_obj_t *parent, Page page, const char *title) {
   pages[page] = p;
   lv_obj_t *head = lv_obj_create(p);
   lv_obj_remove_style_all(head);
-  lv_obj_set_size(head, lv_pct(100), 30);
+  lv_obj_set_size(head, lv_pct(100), 44);
   lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_t *back = add_label(head, LV_SYMBOL_LEFT " 설정", &font_ko_14, COLOR_ACCENT);
+  lv_obj_t *back = add_label(head, LV_SYMBOL_LEFT " 설정", &font_ko_20, COLOR_ACCENT);
   lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_ext_click_area(back, 12);
   lv_obj_add_event_cb(back, back_clicked, LV_EVENT_CLICKED, NULL);
@@ -460,7 +461,7 @@ static lv_obj_t *add_menu(lv_obj_t *group, const char *symbol, uint32_t color, c
                           lv_obj_t **value, int value_pct = 40) {
   lv_obj_t *row = lv_obj_create(group);
   lv_obj_remove_style_all(row);
-  lv_obj_set_size(row, lv_pct(100), 44);
+  lv_obj_set_size(row, lv_pct(100), 52);
   lv_obj_set_style_pad_hor(row, 8, 0);
   lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
   lv_obj_set_style_border_color(row, COLOR_LINE, 0);

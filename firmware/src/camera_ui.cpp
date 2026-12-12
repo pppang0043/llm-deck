@@ -552,7 +552,7 @@ static void build_adjust() {
 
 static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, lv_event_cb_t cb) {
   lv_obj_t *btn = lv_btn_create(parent);
-  lv_obj_set_size(btn, 36, 36);
+  lv_obj_set_size(btn, 48, 48);
   lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_bg_color(btn, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
@@ -651,7 +651,7 @@ void camera_ui_init() {
   adjust_btn = round_button(overlay, LV_SYMBOL_SETTINGS, adjust_toggle);
   // 촬영 버튼 옆(녹화 버튼 반대쪽): 연속 스캔 (QR·바코드를 찾으면 멈춘다)
   scan_btn = round_button(overlay, "QR", scan_clicked);
-  lv_obj_set_size(scan_btn, 44, 44);
+  lv_obj_set_size(scan_btn, 52, 52);
   build_adjust();
 
   msg_lbl = lv_label_create(overlay);

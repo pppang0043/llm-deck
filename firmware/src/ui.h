@@ -37,8 +37,10 @@ void ui_set_mic(bool on);
 void ui_refresh_talk();
 
 // 홈 화면 (아이콘 5개: ORCA, 사용량, 질문, 카메라, 설정). 어디서든 오른쪽으로 밀면 홈으로 온다.
+// 홈에서 왼쪽으로 밀면 ORCA. ORCA 봇 목록에서 왼쪽으로 밀면 세션, 세션 첫 쪽에서 오른쪽으로 밀면 봇 목록.
 // 밝기와 정보는 설정 안(디스플레이, 정보)에 있다.
 void ui_show_home();
+// 홈에서 왼쪽으로 밀면 ORCA. 어느 화면에서든 오른쪽으로 밀면 뒤로.
 // 홈의 카메라 아이콘을 눌렀을 때 할 일
 void ui_set_home_actions(void (*open_camera)());
 // 설정 > 정보 화면이 보이는 중인지, 그 내용

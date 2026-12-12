@@ -12,7 +12,7 @@
 //              받아쓰기 직전 {"bot": "dictate_item", "id", "item": n (대화 화면은 0)} 뒤 {"ask": "start", "mode": "dictate", "orca": id}
 // 결정 대기 봇은 세션 목록(권한 요청 띠, 빠른 답, 알림음)에 넣지 않는다. 새 결정은 알림함(종)에 남기고, 어디서 풀리든 지운다.
 
-#define ORCABOT_TAB_H 30  // 위쪽 '봇 | 세션' 탭 줄
+#define ORCABOT_TAB_H 50  // 위쪽 '봇 | 세션' 탭 줄 (손가락으로 누르기 쉽게)
 
 void orcabot_build(lv_obj_t *panel);
 // 탭 줄 아래 영역 (panel 안 좌표)
@@ -31,3 +31,8 @@ void orcabot_open(const char *id, int item);
 bool orcabot_talk();
 // 받아쓰기 진행이 바뀌었을 때 등 다시 그린다
 void orcabot_refresh();
+// 봇 탭/세션 탭. 봇이 없으면 세션만 보인다
+void orcabot_show_tab(bool bots);
+bool orcabot_chat_open();
+// 대화·결정 창에서 오른쪽으로 밀면 한 단계 뒤로. 목록이면 false (홈으로)
+bool orcabot_back();
