@@ -6,6 +6,8 @@
     그래서 바코드 자리를 찾아(OpenCV) 잘라 펴고, 흐림 되돌리기(Richardson-Lucy, σ 1~2)·키우기·이진화 등
     여러 손질로 읽은 표를 모아, 가장 많이 나온 값이 3번 이상이고 2등의 2배 이상일 때만 인정한다.
     ("두 번 일치" 만으로는 8809381792717 대신 8209381798717 같은 값이 통과했다)
+  - 속도: QR 은 원본에서 읽히면 CLAHE·윤곽 강조를 건너뛴다. 1D 는 키우기·대비·이진화로
+    표가 차면 흐림 되돌리기(Richardson-Lucy)를 하지 않는다.
 opencv-python-headless 와 zxing-cpp 가 없으면 아무것도 하지 않는다 (available False).
 """
 
@@ -44,10 +46,11 @@ def _deblur(gray, sigma: float, rounds: int = 20):
 
 
 def _read(img) -> list:
-    found = []
-    for binarizer in (zxingcpp.Binarizer.LocalAverage, zxingcpp.Binarizer.GlobalHistogram):
-        found += zxingcpp.read_barcodes(img, binarizer=binarizer)
-    return found
+    # LocalAverage 먼저: 잘 보이면 GlobalHistogram 을 건너뛰어 한 장당 판독 시간을 줄인다 (S31 PR #53 과 같음)
+    found = zxingcpp.read_barcodes(img, binarizer=zxingcpp.Binarizer.LocalAverage)
+    if found:
+        return list(found)
+    return list(zxingcpp.read_barcodes(img, binarizer=zxingcpp.Binarizer.GlobalHistogram))
 
 
 def _whole_variants(gray):
@@ -77,14 +80,24 @@ def _crops(gray, detector):
         yield cv2.warpAffine(gray, turn, (w, h), flags=cv2.INTER_CUBIC, borderValue=255)
 
 
-def _crop_variants(crop):
+def _crop_variants_fast(crop):
+    """값싼 손질만 (키우기·대비·이진화). 선명한 바코드는 여기서 표가 찬다"""
     up = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
     yield up
     yield cv2.createCLAHE(clipLimit=3.0, tileGridSize=(4, 4)).apply(up)
-    for sigma in (1.0, 1.5, 2.0):
-        yield cv2.resize(_deblur(crop, sigma), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
     for block in (31, 61):
         yield cv2.adaptiveThreshold(up, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, block, 5)
+
+
+def _crop_variants_deblur(crop):
+    """흐림 되돌리기 (비싸다). 빠른 손질로 표가 안 찰 때만 쓴다"""
+    for sigma in (1.0, 1.5, 2.0):
+        yield cv2.resize(_deblur(crop, sigma), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+
+
+def _crop_variants(crop):
+    yield from _crop_variants_fast(crop)
+    yield from _crop_variants_deblur(crop)
 
 
 def _winner(votes: Counter) -> str | None:
@@ -135,27 +148,44 @@ def locate_bytes(data: bytes) -> list[int] | None:
     return [clamp(x0, w), clamp(y0, h), clamp(x1, w), clamp(y1, h)]
 
 
-def scan_gray(gray) -> list[tuple[str, str]]:
-    if gray is None:
-        return []
-    codes: dict[str, str] = {}
-    kinds: dict[str, str] = {}
-    # 사진 전체에서는 QR 등 2D 만 받는다 (전체에서 바로 읽힌 1D 는 UPC-E 0074712000078 같은 틀린 값이 3번씩 나왔다)
-    for img in _whole_variants(gray):
-        for r in _read(img):
-            if r.format.name not in LINEAR:
-                codes.setdefault(r.text, r.format.name)
-    found_1d = set()
-    detector = cv2.barcode.BarcodeDetector()
-    for crop in _crops(gray, detector):
-        votes = Counter()
-        for img in _crop_variants(crop):
+def _vote_crop(crop, kinds: dict[str, str]) -> str | None:
+    """잘라 편 바코드 한 자리: 값싼 손질로 표를 모으고, 안 되면 흐림 되돌리기. 승자가 나오면 바로 멈춘다"""
+    votes = Counter()
+
+    def tally(variants):
+        for img in variants:
             for im in (img, cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)):
                 # 이진화는 기본 하나로: 표 기준(MIN_VOTES)을 이것으로 정했다 (둘로 읽으면 틀린 값도 표가 두 배)
                 for r in zxingcpp.read_barcodes(im, formats=zxingcpp.BarcodeFormat.LinearCodes):
                     votes[r.text] += 1
                     kinds[r.text] = r.format.name
-        win = _winner(votes)
+            if _winner(votes):
+                return True
+        return False
+
+    if tally(_crop_variants_fast(crop)):
+        return _winner(votes)
+    tally(_crop_variants_deblur(crop))
+    return _winner(votes)
+
+
+def scan_gray(gray) -> list[tuple[str, str]]:
+    if gray is None:
+        return []
+    codes: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    # 사진 전체에서는 QR 등 2D 만 받는다 (전체에서 바로 읽힌 1D 는 UPC-E 0074712000078 같은 틀린 값이 3번씩 나왔다).
+    # 값싼(원본)에서 이미 읽히면 CLAHE·윤곽 강조는 건너뛴다
+    for img in _whole_variants(gray):
+        for r in _read(img):
+            if r.format.name not in LINEAR:
+                codes.setdefault(r.text, r.format.name)
+        if codes:
+            break
+    found_1d = set()
+    detector = cv2.barcode.BarcodeDetector()
+    for crop in _crops(gray, detector):
+        win = _vote_crop(crop, kinds)
         if win:
             found_1d.add(win)
     out = [(kind, text) for text, kind in codes.items()]

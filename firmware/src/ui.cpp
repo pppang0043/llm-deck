@@ -68,6 +68,7 @@ static lv_obj_t *mic_lbl;
 static void (*rotate_cb)();
 static lv_obj_t *rotate_btn;
 static lv_obj_t *back_btn;  // 상태줄 왼쪽 끝. 홈이 아닐 때만 보인다
+static lv_obj_t *cam_btn;   // 상태줄. 홈이 아닐 때 카메라·스캔을 연다
 static lv_obj_t *clock_lbl;
 static lv_obj_t *bat_icon;
 static lv_obj_t *bat_fill;
@@ -1088,8 +1089,10 @@ static void apply_view() {
   }
   if (view == VIEW_HOME) {
     lv_obj_clear_flag(home, LV_OBJ_FLAG_HIDDEN);
+    if (cam_btn) lv_obj_add_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_add_flag(home, LV_OBJ_FLAG_HIDDEN);
+    if (cam_btn) lv_obj_clear_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
   }
   bool classic = home_classic();
   for (lv_obj_t *icon : home_icons) {
@@ -1158,6 +1161,21 @@ void ui_init(void (*on_rotate)()) {
   lv_obj_set_ext_click_area(back_btn, 8);
   lv_obj_add_event_cb(back_btn, [](lv_event_t *e) { go_back(); }, LV_EVENT_CLICKED, NULL);
   lv_obj_center(add_label(back_btn, LV_SYMBOL_LEFT, &lv_font_montserrat_20, lv_color_white()));
+
+  // 사용량·ORCA 등 홈이 아닌 화면에서 카메라로 간다. 홈의 카메라 아이콘과 같은 일.
+  cam_btn = lv_btn_create(scr);
+  lv_obj_set_size(cam_btn, LV_SIZE_CONTENT, STATUS_H - 4);
+  lv_obj_set_style_pad_hor(cam_btn, 8, 0);
+  lv_obj_set_style_pad_ver(cam_btn, 0, 0);
+  lv_obj_set_style_bg_color(cam_btn, COLOR_MIC_OFF, 0);
+  lv_obj_set_style_shadow_width(cam_btn, 0, 0);
+  lv_obj_set_ext_click_area(cam_btn, 8);
+  lv_obj_add_event_cb(cam_btn, [](lv_event_t *) {
+    Serial.println("[ui] camera from usage");
+    if (camera_cb) camera_cb();
+  }, LV_EVENT_CLICKED, NULL);
+  lv_obj_center(add_label(cam_btn, "카메라", &font_ko_14, lv_color_white()));
+  lv_obj_add_flag(cam_btn, LV_OBJ_FLAG_HIDDEN);
 
   // 화면 돌리기 버튼: 상태줄 오른쪽 끝에 작게. 누르기 쉽도록 반응 영역만 넓힌다.
   rotate_btn = lv_btn_create(scr);
@@ -1283,6 +1301,11 @@ static void layout_status_right() {
   }
   lv_obj_update_layout(scr);
   if (lv_obj_get_x(clock_lbl) < left_end + 4) lv_obj_add_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN);
+  if (cam_btn && !lv_obj_has_flag(cam_btn, LV_OBJ_FLAG_HIDDEN)) {
+    lv_obj_t *left = lv_obj_has_flag(clock_lbl, LV_OBJ_FLAG_HIDDEN) ? right : clock_lbl;
+    lv_obj_update_layout(cam_btn);
+    lv_obj_align_to(cam_btn, left, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+  }
 }
 
 void ui_layout() {

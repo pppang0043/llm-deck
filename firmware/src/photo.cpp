@@ -38,6 +38,22 @@ static uint8_t *last_data = nullptr;
 static size_t last_len = 0;
 static char last_name[40] = "";
 static SemaphoreHandle_t last_lock;
+// Wi-Fi 스캔 장: PC 가 /photo 로 받아 가기 전까지 다음 장을 보내지 않는다 (한 장만 기억한다)
+static volatile bool wifi_hold = false;
+static volatile uint32_t wifi_hold_at = 0;
+#define WIFI_HOLD_MS 8000
+
+static void remember_last(const char *name, const uint8_t *data, size_t len) {
+  uint8_t *copy = (uint8_t *)ps_malloc(len);
+  if (!copy) return;
+  memcpy(copy, data, len);
+  xSemaphoreTake(last_lock, portMAX_DELAY);
+  free(last_data);
+  last_data = copy;
+  last_len = len;
+  strlcpy(last_name, name, sizeof(last_name));
+  xSemaphoreGive(last_lock);
+}
 
 // PC 가 읽어 가는 만큼만 USB 로 쓴다. 넘치게 쓰면 묶음 중간이 잘려 PC 가 받지 못한다.
 static bool wait_usb_room(size_t n) {
@@ -74,7 +90,10 @@ static void send_job(const Job &job) {
   if (job.link == LINK_WIFI) {
     snprintf(event, sizeof(event), "{\"photo\":{\"name\":\"%s\",\"size\":%u,\"url\":\"/photo\"}}", job.name,
              (unsigned)job.len);
+    wifi_hold = true;
+    wifi_hold_at = millis() ? millis() : 1;
     link_send_event(event);
+    Serial.printf("[photo] sent %s to PC: ok (wifi url)\n", job.name);
     return;
   }
   snprintf(event, sizeof(event), "{\"photo\":{\"name\":\"%s\",\"size\":%u}}", job.name, (unsigned)job.len);
@@ -153,16 +172,7 @@ static void make_name(char *out, size_t size) {
 // 연결된 PC 로 보낸다. jpg 는 여기서 맡는다 (보낸 뒤 또는 못 보내면 해제). 보내는 길을 *link 에.
 static bool send_to_pc(const char *name, uint8_t *jpg, size_t len, Link *link_out) {
   // Wi-Fi 로 받아 갈 수 있게 마지막 사진으로 둔다 (원본은 아래에서 PC 전송에 쓴다)
-  uint8_t *copy = (uint8_t *)ps_malloc(len);
-  if (copy) {
-    memcpy(copy, jpg, len);
-    xSemaphoreTake(last_lock, portMAX_DELAY);
-    free(last_data);
-    last_data = copy;
-    last_len = len;
-    strlcpy(last_name, name, sizeof(last_name));
-    xSemaphoreGive(last_lock);
-  }
+  remember_last(name, jpg, len);
 
   Link link = link_active();
   *link_out = link;
@@ -225,10 +235,11 @@ const char *photo_resend(const char *name, uint8_t *jpg, size_t len) {
 
 bool photo_send_file(const char *name, uint8_t *data, size_t len) {
   Link link = link_active();
-  if (link != LINK_USB && link != LINK_BLE) {
+  if (link != LINK_USB && link != LINK_BLE && link != LINK_WIFI) {
     free(data);
     return false;
   }
+  if (link == LINK_WIFI) remember_last(name, data, len);
   Job job = {data, len, "", link};
   strlcpy(job.name, name, sizeof(job.name));
   if (xQueueSend(jobs, &job, 0) != pdTRUE) {
@@ -281,13 +292,20 @@ uint8_t *photo_last_copy(size_t *len, char *name, size_t name_size) {
     memcpy(copy, last_data, last_len);
     *len = last_len;
     strlcpy(name, last_name, name_size);
+    wifi_hold = false;
   }
   xSemaphoreGive(last_lock);
   return copy;
 }
 
 bool photo_sending() {
-  return sending;
+  if (sending) return true;
+  if (!wifi_hold) return false;
+  if (millis() - wifi_hold_at > WIFI_HOLD_MS) {
+    wifi_hold = false;
+    return false;
+  }
+  return true;
 }
 
 bool photo_progress(int *pct) {

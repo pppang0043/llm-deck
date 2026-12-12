@@ -4,6 +4,7 @@
 #include <freertos/idf_additions.h>
 #include <lvgl.h>
 
+#include "alerts.h"
 #include "camera.h"
 #include "display.h"
 #include "gallery.h"
@@ -274,9 +275,10 @@ static void overlay_gesture(lv_event_t *e) {
   lv_indev_wait_release(lv_indev_get_act());
 }
 
-// 스캔 장을 PC 로 보낼 수 있는지 (photo_send_file 은 USB·블루투스만). 없으면 기기에서 QR 만 읽는다
+// 스캔 장을 PC 로 보낼 수 있는지 (USB·블루투스·Wi-Fi). 없으면 기기에서 QR 만 읽는다
 static bool scan_pc() {
-  return link_active() == LINK_USB || link_active() == LINK_BLE;
+  Link link = link_active();
+  return link == LINK_USB || link == LINK_BLE || link == LINK_WIFI;
 }
 
 static void scan_clicked(lv_event_t *e) {
@@ -341,7 +343,7 @@ void camera_ui_scan_roi(const int *box, bool found) {
 }
 
 // 기기에서 QR 을 읽었다: PC 가 읽었을 때(camera_ui_scan_result)처럼 보이고 멈춘다. PC 가 이어져 있으면
-// 글을 QR_n.txt 로 보내 PC 가 스스로 읽었을 때처럼 클립보드에 넣고 ([scan] type 이면) 입력하게 한다 (companion/photos.py).
+// 글을 QR_n.txt 로 보내 PC 가 스스로 읽었을 때처럼 클립보드에 넣고 ([scan] type, 기본 true) 입력하게 한다 (companion/photos.py).
 // 알림(이벤트)은 USB 로 한 번에 200바이트까지라 긴 QR 이 들어가지 않아 사진과 같은 파일로 보낸다. text 는 여기서 해제한다
 static void scan_qr_found(char *text) {
   // 화면 글: "QR: " + 40자 (넘으면 37자 + "..."), 줄바꿈 등은 띄어쓰기로 (companion/scanner.py describe 와 같게)
@@ -370,6 +372,7 @@ static void scan_qr_found(char *text) {
   Serial.printf("[scan] QR read on device in %lu ms after %lu shots (%u bytes%s)\n",
                 (unsigned long)(millis() - scan_started), (unsigned long)scan_frames, (unsigned)n,
                 sent ? ", sent to PC" : "");
+  alerts_sound("mic_on");  // 읽었다는 짧은 알림음 (스피커가 있으면 기기 쪽, 없으면 사용 중 PC)
   scan_done_at = millis();
   scan_stop(msg, 5000);
 }
@@ -430,6 +433,7 @@ void camera_ui_scan_result(const char *text) {
   if (!scanning) return;  // 멈춘 뒤 늦게 온 결과
   Serial.printf("[scan] found in %lu ms after %lu shots\n", (unsigned long)(millis() - scan_started),
                 (unsigned long)scan_frames);
+  alerts_sound("mic_on");  // 읽었다는 짧은 알림음
   scan_done_at = millis();
   scan_stop(text, 5000);
 }
