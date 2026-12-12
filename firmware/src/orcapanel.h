@@ -42,5 +42,7 @@ void orcapanel_send_saved();
 // 설정의 ORCA 버튼: 팝업 버튼을 많이 누른 순으로 "표시명  N회" 줄들 (없으면 빈 글). 지우기는 NVS 에서도 지운다
 void orcapanel_hits_text(char *out, size_t size);
 void orcapanel_hits_clear();
+// 열린 세션 수 (봇 줄은 빼고). 0 이면 세션 탭을 흐리게
+int orcapanel_session_count();
 // 세션 쪽이 첫 페이지인지 (오른쪽으로 밀어 봇 탭으로 갈 때)
 bool orcapanel_sessions_at_start();

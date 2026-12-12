@@ -88,7 +88,7 @@ static lv_obj_t *pop_dictate;  // 녹음 버튼 (받아쓰는 중이면 빨갛�
 static int pop_count = 0;
 static bool pop_open = false;
 static int area_x, area_y, area_w, area_h;  // 마지막 배치 (팝업 자리를 정한다)
-static bool tabs_placed;  // 세션 쪽을 봇 탭 줄 아래에 놓았다
+static bool tabs_placed;  // 상태줄에 봇 탭을 놓았다 (봇이 생기거나 없어지면 상태줄을 다시 배치한다)
 static void set_pop(bool open);
 // 팝업 버튼 표 (내부 RAM 을 아끼려고 PSRAM 에 둔다). 버튼의 user_data 가 pop_tab 안을 가리키므로 버튼을 먼저 지우고 바꾼다
 static PopTable *pop_tab, *pop_next;
@@ -1695,7 +1695,10 @@ void orcapanel_set(JsonObjectConst orca) {
   static Session *next = (Session *)ps_malloc(sizeof(Session) * MAX_ROWS);
   int n = 0;
   orcabot_set(orca);
-  if (orcabot_tabs() != tabs_placed) orcapanel_layout(area_x, area_y, area_w, area_h);  // 탭 줄이 생겼거나 없어졌다
+  if (orcabot_tabs() != tabs_placed) {  // 탭이 생겼거나 없어졌다
+    tabs_placed = orcabot_tabs();
+    ui_layout_status();
+  }
   for (JsonObjectConst item : orca["list"].as<JsonArrayConst>()) {
     if (orcabot_is_bot(item)) continue;  // 봇은 봇 탭에서 (결정 대기를 권한 요청으로 알리지 않는다)
     if (n >= MAX_ROWS) break;
@@ -1810,13 +1813,9 @@ void orcapanel_layout(int x, int y, int w, int h) {
   lv_obj_set_pos(panel, x, y);
   lv_obj_set_width(state_lbl, w - 20);
   lv_obj_align(state_lbl, LV_ALIGN_CENTER, 0, 0);
-  orcabot_layout(w, h - ORCABOT_TAB_H);
-  // 봇이 있으면 위에 '봇 | 세션' 탭 줄을 두고 세션 쪽은 그 아래에 놓는다
-  tabs_placed = orcabot_tabs();
-  int top = tabs_placed ? ORCABOT_TAB_H : 0;
-  y = top, h -= top;
+  orcabot_layout(w, h);
   lv_obj_set_size(pager, w, h);
-  lv_obj_set_pos(pager, 0, y);
+  lv_obj_set_pos(pager, 0, 0);
   place_pop();
   place_qr();
   // 세로 화면은 폭이 좁아 2칸으로 (이름이 ... 으로 잘리지 않게). 홈 아이콘과 같다 (ui.cpp layout_home).
@@ -1846,8 +1845,11 @@ bool orcapanel_sessions_at_start() {
   return pager && lv_obj_get_scroll_x(pager) <= 8;
 }
 
+int orcapanel_session_count() { return count; }
+
 void orcapanel_show(bool on) {
   panel_visible = on;
+  orcabot_show_tabs(on);
   if (on) {
     orcapanel_refresh();
     lv_obj_scroll_to_x(pager, 0, LV_ANIM_OFF);  // 늘 가장 최근 쪽부터

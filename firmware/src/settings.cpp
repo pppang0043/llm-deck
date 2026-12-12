@@ -977,7 +977,7 @@ static void build_alerts(lv_obj_t *parent) {
   alerts_text = add_note_label(p, "");
   lv_obj_set_style_text_color(alerts_text, lv_color_white(), 0);
   lv_obj_set_style_text_line_space(alerts_text, 6, 0);
-  add_note(p, "지나간 알림 전체입니다 (읽음 처리한 것 포함). 기기를 다시 켜면 지워집니다.\n아직 읽지 않은 새 알림은 화면 위를 쓸어내려 봅니다.");
+  add_note(p, "기기를 다시 켜면 지워집니다");
 }
 
 // ORCA 버튼: 세션 팝업 버튼을 누른 횟수 (많은 순). 배치를 정할 때 본다

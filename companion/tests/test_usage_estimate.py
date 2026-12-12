@@ -52,7 +52,7 @@ def test_unmatched_account_unknown_model_and_empty_window_never_become_zero(scop
     log("wrong.jsonl", identity="other-account")
     assert usage_estimate.collect(pages, data)["table"][1][1] == "환산불가"
     log("old.jsonl", events=[("old", -8 * 86400, 1_000_000)])
-    assert usage_estimate.collect(pages, data)["table"][1][1] == "기록없음"
+    assert usage_estimate.collect(pages, data)["table"][1][1] == "값 없음"
     log("unknown.jsonl", model="unpriced-model")
     assert usage_estimate.collect(pages, data)["table"][1][1] == "환산불가"
 

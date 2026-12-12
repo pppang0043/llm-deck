@@ -554,8 +554,9 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *symbol, lv_event_cb_
   lv_obj_t *btn = lv_btn_create(parent);
   lv_obj_set_size(btn, 48, 48);
   lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(btn, lv_color_black(), 0);
-  lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
+  // 어두운 미리보기 위에서도 단추 자리가 보이게 회색 원 (검은 원은 묻혔다)
+  lv_obj_set_style_bg_color(btn, lv_color_hex(0x3A424C), 0);
+  lv_obj_set_style_bg_opa(btn, LV_OPA_80, 0);
   lv_obj_set_style_shadow_width(btn, 0, 0);
   lv_obj_set_ext_click_area(btn, 8);
   lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
