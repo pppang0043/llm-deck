@@ -3,6 +3,7 @@
 #include "askpanel.h"
 #include "link.h"
 #include "alerts.h"
+#include "orca_ring.h"
 #include "orcapanel.h"
 #include "quickpanel.h"
 #include "ui.h"
@@ -646,12 +647,7 @@ static void tag_of(char *out, size_t size, const char *id, int n) {
   else snprintf(out, size, "%s#", id);  // 그 봇의 결정 알림 모두
 }
 
-static bool has_num(const Bot &b, int n) {
-  for (int k = 0; k < b.dn; k++) {
-    if (b.d[k] == n) return true;
-  }
-  return false;
-}
+static bool has_num(const Bot &b, int n) { return orca_has_num(b.d, b.dn, n); }
 
 static void check_decisions(bool ok, bool cut) {
   char tag[32];
@@ -673,8 +669,7 @@ static void check_decisions(bool ok, bool cut) {
     bot_name(b, name, sizeof(name));
     if (b.has_d) {
       for (int k = 0; k < b.dn; k++) {
-        if (was->has_d && has_num(*was, b.d[k])) continue;
-        if (!was->has_d && b.need <= was->need) continue;
+        if (!orca_decision_new(was->d, was->dn, was->has_d, was->need, b.need, b.d[k])) continue;
         snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - 결정 %d", name, b.d[k]);
         tag_of(tag, sizeof(tag), b.id, b.d[k]);
         quickpanel_notify(text, tag);
