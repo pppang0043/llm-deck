@@ -7,12 +7,14 @@
 static const char *const COMMAND_FIELDS[] = {
   "mic", "battery_mv", "camera", "view", "camera_mount", "saver", "i2c_test", "usb_reconnect",
   "rotate", "photo_test", "wifi_add", "wifi_clear", "ble_use", "bt_check", "sd_pull",
-  "health_clear", "hang_test", "crash_test", "sd_clear", "sd_format", "screenshot", "links", "camera_ctl"
+  "health_clear", "hang_test", "crash_test", "sd_clear", "sd_format", "screenshot", "links", "camera_ctl",
+  "claude_key", "openai_key"
 };
 
 // 케이블로 꽂은 PC 만 보낼 수 있는 명령 (Wi-Fi 비밀번호, 진단, 카드 지우기, 연결 방식)
 static const char *const USB_ONLY_FIELDS[] = {
-  "links", "sd_pull", "sd_clear", "sd_format", "health_clear", "hang_test", "crash_test", "wifi_add", "wifi_clear"
+  "links", "sd_pull", "sd_clear", "sd_format", "health_clear", "hang_test", "crash_test", "wifi_add", "wifi_clear",
+  "claude_key", "openai_key"
 };
 
 inline bool valid_command(JsonObjectConst body) {
@@ -47,6 +49,9 @@ inline bool valid_command(JsonObjectConst body) {
     } else if (strcmp(key, "wifi_add") == 0) {
       const char *ssid = v["ssid"] | "", *password = v["password"] | "";
       if (!ssid[0] || strlen(ssid) > 32 || strlen(password) > 64) return false;
+    } else if (strcmp(key, "claude_key") == 0 || strcmp(key, "openai_key") == 0) {
+      // 기기 단독 질문의 키 (빈 글이면 지우기). 글자 검사는 solo_set_key 가 한다
+      if (!v.is<const char *>() || strlen(v.as<const char *>()) > 200) return false;
     } else if (strcmp(key, "ble_use") == 0 || strcmp(key, "battery_mv") == 0) {
       if (!v.is<int>() || v.as<int>() < 0 || v.as<int>() > (strcmp(key, "ble_use") == 0 ? 2 : 6000)) return false;
     } else if (strcmp(key, "bt_check") == 0) {

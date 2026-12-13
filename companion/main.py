@@ -392,6 +392,44 @@ def connect(names: list[str], cfg: dict, on_audio, on_event, on_photo, on_video)
     return None
 
 
+DEVICE_CLAUDE_KEY_FILE = "~/.secrets/anthropic.env"
+
+
+def device_keys_setup(cfg: dict, clear: bool) -> None:
+    """기기 단독 질문용 Claude·OpenAI 키를 USB 로만 넣는다 (README "기기 단독 질문"). 값은 출력하지 않는다.
+    Claude 는 DEVICE_CLAUDE_KEY_FILE, OpenAI 는 도우미 받아쓰기와 같은 openai_stt.KEYS_FILE 에서 읽는다."""
+    import openai_stt
+
+    if clear:
+        message = {"claude_key": "", "openai_key": ""}
+    else:
+        message = {"claude_key": openai_stt.load_keys(DEVICE_CLAUDE_KEY_FILE).get("ANTHROPIC_API_KEY", ""),
+                   "openai_key": openai_stt.load_keys(openai_stt.KEYS_FILE).get("OPENAI_API_KEY", "")}
+        missing = [f for f, name in ((DEVICE_CLAUDE_KEY_FILE, "claude_key"), (openai_stt.KEYS_FILE, "openai_key")) if not message[name]]
+        if missing:
+            raise SystemExit(f"[device] 키가 없습니다: {', '.join(missing)}")
+    try:
+        sent = usb_command(cfg, message)
+    except CommandError as exc:
+        raise SystemExit("[device] 기기가 키를 받지 않았습니다 (영문, 숫자, -_ 로 된 20~200자만 받는다).") from exc
+    if sent:
+        print("[device] 기기의 키를 지웠습니다." if clear else "[device] 기기에 Claude·OpenAI 키를 저장했습니다.")
+
+
+def usb_command(cfg: dict, message: dict) -> bool:
+    """USB 로 연결된 기기에만 명령을 보낸다. 기기를 못 찾으면 False."""
+    transport = TRANSPORTS["usb"](cfg.get("device", {}), lambda seq, pcm: None)
+    if not transport.open():
+        print("[device] USB 로 연결된 기기를 찾지 못했습니다.")
+        return False
+    transport = CommandTransport(transport)
+    try:
+        transport.send(message)
+    finally:
+        transport.close()
+    return True
+
+
 def wifi_setup(cfg: dict, add: bool) -> None:
     """기기에 Wi-Fi 를 등록하거나 지운다. 비밀번호가 무선으로 새지 않도록 USB 로만 보낸다."""
     if add:
@@ -402,15 +440,8 @@ def wifi_setup(cfg: dict, add: bool) -> None:
         message = {"wifi_add": {"ssid": ssid, "password": password}}
     else:
         message = {"wifi_clear": True}
-    transport = TRANSPORTS["usb"](cfg.get("device", {}), lambda seq, pcm: None)
-    if not transport.open():
-        print("[device] USB 로 연결된 기기를 찾지 못했습니다.")
+    if not usb_command(cfg, message):
         return
-    transport = CommandTransport(transport)
-    try:
-        transport.send(message)
-    finally:
-        transport.close()
     print("[device] 등록했습니다. 최대 5개까지 기억합니다." if add else "[device] 지웠습니다. 기기를 다시 켜면 적용됩니다.")
 
 
@@ -436,6 +467,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--uninstall-statusline", action="store_true", help="위 설정을 원래대로 되돌린다")
     parser.add_argument("--add-wifi", action="store_true", help="기기가 접속할 Wi-Fi 를 추가로 등록 (USB)")
     parser.add_argument("--clear-wifi", action="store_true", help="추가로 등록한 Wi-Fi 를 모두 지운다 (USB)")
+    parser.add_argument("--set-device-keys", action="store_true",
+                        help=f"기기 단독 질문용 Claude({DEVICE_CLAUDE_KEY_FILE})·OpenAI(받아쓰기 키 파일) 키를 USB 로 넣는다. 값은 출력하지 않는다")
+    parser.add_argument("--clear-device-keys", action="store_true", help="기기의 단독 질문 키를 지운다 (USB)")
     parser.add_argument("--command-status", action="store_true", help="마지막 미확정 명령의 기기 처리 상태 조회")
     parser.add_argument("--acknowledge-command", action="store_true", help="미확정 명령의 실제 결과를 확인한 뒤 PC 대기 기록만 해제 (재실행하지 않음)")
     parser.add_argument("--battery", type=float, metavar="V", help="멀티미터로 잰 배터리 전압(V)으로 기기를 보정한다")
@@ -855,6 +889,11 @@ def _run_without_device(args, cfg: dict) -> bool:
         if not claim_device():
             raise SystemExit("이미 실행 중인 PC 도우미를 먼저 종료하세요.")
         wifi_setup(cfg, add=args.add_wifi)
+        return True
+    if args.set_device_keys or args.clear_device_keys:
+        if not claim_device():
+            raise SystemExit("이미 실행 중인 PC 도우미를 먼저 종료하세요 (launchctl bootout gui/$(id -u)/com.llmdeck.companion).")
+        device_keys_setup(cfg, clear=args.clear_device_keys)
         return True
     if args.setup_sync:
         sync.create(cfg.get("sync", {}))
