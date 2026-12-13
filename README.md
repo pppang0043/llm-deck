@@ -339,7 +339,12 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.llmdeck.companion.pl
 - 키는 USB 로 온 보호 명령(`{"claude_key","openai_key"}`, `USB_ONLY_FIELDS`)만 받는다. Wi-Fi·블루투스로 오면 `forbidden`. 영문·숫자·`-_` 20~200자만 받고(머리글 주입 막기), 빈 글은 지우기. 기록·화면에 값을 찍지 않는다 (`[solo] claude key saved: ok` 처럼만). 명령 기록(`~/.llm-deck/commands.json`, 기기 journal)에는 본문이 아니라 SHA-256 만 남는다.
 - **키 위험:** 이 보드는 플래시 암호화가 없다. 키는 NVS(`solo` 이름공간)에 평문으로 있어 기기를 손에 넣은 사람이 USB 로 플래시를 덤프하면 두 키가 나온다. 기기를 잃어버리면 Anthropic·OpenAI 키를 둘 다 폐기하고 Mac `~/.secrets/anthropic.env`, `~/.secrets/stick_hub.env` 를 새 키로 바꾼 뒤 다른 기기(S31 등)에도 다시 넣는다. Mac 의 키를 바꾸면 기기에도 `--set-device-keys` 를 다시 해야 한다.
 
-실물 측정 (2026-12-13): 아래 "실물 측정" 참고.
+실물 확인 (2026-12-13, 도우미 멈춤, `{"solo_test":7}` + macOS `say` Yuna 합성 질문을 기기 마이크로):
+
+- 녹음 약 7초(222KB), 말소리 검사 통과, DNS 6~92ms, 같은 주소로 평범한 TCP 연결은 20~103ms 에 된다.
+- **받아쓰기·Claude 끝까지는 아직 재지 못했다.** TLS 핸드셰이크가 매번 15초 시간 초과(`[solo] connect api.openai.com failed: dns ok … total 15131 ms`). 이 자리의 보드 Wi-Fi 가 큰 패킷을 거의 통과시키지 못한다: 보드 RSSI -87~-88dBm(2.4GHz), 같은 책상 Mac 은 같은 공유기에 -51dBm(5GHz). Mac→보드 ping 손실 160B 0%, 220B 50%, 260B 이상 100%. 블루투스 끄기, HT20 고정, 11b/g 고정은 효과가 없었다. 보드를 공유기 가까이 둔 뒤 다시 잰다 (질문 3번 + 카메라 켬 `solo_test 0`).
+- 메모리(카메라 끔, 연결 시도 중): internal 여유 약 23~49KB, 부팅 뒤 최저 12.9KB, PSRAM 7.2MB 여유. 질문 하나에 PSRAM 약 2KB(+녹음 길이) 쓴다.
+- 실물에서 고친 것: solo 작업 스택이 PSRAM 이라 NVS 읽기가 `cache_utils.c:127` assert 로 재시작 → 키를 RAM 에 올려 둔다.
 
 ## 기기 마이크 (INMP441)
 
