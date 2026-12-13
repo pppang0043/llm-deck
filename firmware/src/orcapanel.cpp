@@ -5,11 +5,9 @@
 
 #include "askpanel.h"
 #include "camera_ui.h"
-#include "completion_inbox.h"
 #include "gallery.h"
 #include "link.h"
 #include "pcpanel.h"
-#include "alerts.h"
 #include "ui.h"
 #include "quickpanel.h"
 #include "mirror.h"
@@ -43,9 +41,6 @@ LV_FONT_DECLARE(font_ko_20);
 #define POP_DRAG_CLOSE 40  // 놓을 때 이만큼 내렸으면 닫는다
 #define ACTIVE_HOLD_MS 3000  // 탭 저장 지연 동안 PC 의 예전 선택으로 되돌아가지 않는다
 #define KEEP_ORDER_MS 15000  // 누른 뒤 이만큼은 순서를 바꾸지 않는다 (누르려던 자리에 다른 세션이 오지 않게)
-#define ALERT_QUIET_MS 60000  // 한 세션의 같은 알림은 이만큼 안에 다시 내지 않는다 (상태가 오락가락할 때)
-// 권한 요청은 허용한 뒤 곧바로 다음 명령을 또 묻는 일이 흔해 길게 막지 않는다. 그 사이에도 아래 띠는 떠 있다
-#define ASK_QUIET_MS 5000
 #define ASK_STRIP_H 44  // 권한 요청이 있는 동안 화면 아래에 남는 띠
 
 struct Session {
@@ -1545,71 +1540,6 @@ static void sync_pc_selection(bool reveal) {
   if (changed || reveal) reveal_session(shown_id);
 }
 
-// 상태 알림: 지난번 목록과 비교해 새 권한 요청이나 질문이면 알림과 소리, 작업 중 -> 완료·입력 기다림이면 알림함에만 남긴다
-// (세션이 끝날 때는 ORCA 앱이 알림음을 낸다).
-// 처음 받은 목록(켠 직후, ORCA 를 다시 읽기 시작)은 비교할 것이 없어 알리지 않는다. 같은 목록을 다시 받아도(다시 연결) 바뀐 것이 없다.
-struct Seen {
-  char id[12];
-  char state[16];
-  bool question;
-  uint32_t asked_at, done_at;  // 그 알림을 마지막으로 낸 시각 (0 이면 아직)
-};
-static Seen seen[MAX_ROWS];
-static int seen_count = 0;
-static bool seen_ok = false;  // seen 이 ORCA 를 읽은 목록인지
-
-static bool quiet(uint32_t at) {
-  return at && lv_tick_elaps(at) < ALERT_QUIET_MS;
-}
-
-static void check_alerts(const Session *next, int n) {
-  static Seen now[MAX_ROWS];
-  const char *asked = nullptr;  // 알릴 세션 이름 (처음 것)
-  const char *asked_label = "";
-  int asked_n = 0;
-  for (int i = 0; i < n; i++) {
-    const Session &s = next[i];
-    Seen &m = now[i];
-    snprintf(m.id, sizeof(m.id), "%s", s.id);
-    snprintf(m.state, sizeof(m.state), "%s", s.state);
-    m.question = s.question;
-    m.asked_at = m.done_at = 0;
-    int j = 0;
-    while (j < seen_count && strcmp(seen[j].id, s.id) != 0) j++;
-    const char *before = j < seen_count ? seen[j].state : "";
-    if (j < seen_count) m.asked_at = seen[j].asked_at, m.done_at = seen[j].done_at;
-    if (!seen_ok) continue;
-    bool new_ask = (is_permission(s.state) && !is_permission(before)) || (s.question && !(j < seen_count && seen[j].question));
-    if (new_ask && !(m.asked_at && lv_tick_elaps(m.asked_at) < ASK_QUIET_MS)) {
-      m.asked_at = lv_tick_get() | 1;
-      if (!asked_n++) {
-        asked = s.title;
-        asked_label = s.question ? "ORCA 질문" : "ORCA 권한 요청";
-      }
-    }
-    if (strcmp(before, "working") == 0 && is_waiting(s.state) && !quiet(m.done_at)) {
-      m.done_at = lv_tick_get() | 1;
-      char completed[CompletionInbox::TEXT_SIZE];
-      snprintf(completed, sizeof(completed), "ORCA-%s%s%s%s%s", s.project, s.project[0] ? "-" : "", s.title, s.summary[0] ? "\n" : "", s.summary);
-      quickpanel_notify(completed);
-    }
-  }
-  memcpy(seen, now, sizeof(Seen) * n);
-  seen_count = n;
-  seen_ok = true;
-  if (!asked) return;
-  const char *sound = "limit_reset";  // alerts.cpp 의 소리를 같이 쓴다
-  Serial.printf("[orca] alert %s\n", sound);
-  char text[160];
-  if (asked_n > 1) {
-    snprintf(text, sizeof(text), "%s\n%.60s 외 %d개", asked_label, asked, asked_n - 1);
-  } else {
-    snprintf(text, sizeof(text), "%s\n%.60s", asked_label, asked);
-  }
-  ui_toast(text, 6000);
-  alerts_sound(sound);
-}
-
 // 권한 요청 띠: 그 세션이 답을 받을 때까지 어느 화면에서나 남아 있다. 누르면 허용 / 거부 창.
 static int first_asking(int *total) {
   int first = -1;
@@ -1710,12 +1640,7 @@ void orcapanel_set(JsonObjectConst orca) {
     snprintf(s.summary, sizeof(s.summary), "%s", item["m"] | "");
     s.question = item["q"] | false;
   }
-  // ORCA 를 못 읽은 목록(꺼짐)은 비교하지 않는다. 다시 읽기 시작하면 첫 목록은 알리지 않는다.
-  if (orca_ok) {
-    check_alerts(next, n);
-  } else {
-    seen_ok = false;
-  }
+  // 세션 상태 변화(권한 요청, 작업 끝 등)는 소리·팝업을 내지 않는다. 알림음은 봇 결정만 (orca_ring.h)
   // 방금 눌렀으면 같은 세션들인 동안은 자리를 그대로 두고 상태만 바꾼다
   bool keep = n == count && touched_at && lv_tick_elaps(touched_at) < KEEP_ORDER_MS;
   for (int i = 0; keep && i < n; i++) {
