@@ -13,5 +13,19 @@ int main() {
   assert(orca_decision_new(nullptr, 0, false, 1, 2, 0));
   assert(!orca_decision_new(nullptr, 0, false, 2, 2, 0));
   assert(!orca_decision_new(nullptr, 0, false, 2, 1, 0));
+  // PC 연결이 60초 넘게 끊기면 한 번만 지운다. 잠깐 끊긴 것(USB->Wi-Fi 바꿈)은 지우지 않는다
+  uint32_t lost = 0;
+  bool done = false;
+  assert(!orca_link_lost(true, 1000, 60000, &lost, &done));
+  assert(!orca_link_lost(false, 2000, 60000, &lost, &done));
+  assert(!orca_link_lost(true, 30000, 60000, &lost, &done) && lost == 0);
+  assert(!orca_link_lost(false, 40000, 60000, &lost, &done));
+  assert(!orca_link_lost(false, 99000, 60000, &lost, &done));
+  assert(orca_link_lost(false, 100000, 60000, &lost, &done));
+  assert(!orca_link_lost(false, 200000, 60000, &lost, &done));
+  // 다시 연결됐다가 또 끊기면 다시 센다
+  assert(!orca_link_lost(true, 210000, 60000, &lost, &done));
+  assert(!orca_link_lost(false, 220000, 60000, &lost, &done));
+  assert(orca_link_lost(false, 280000, 60000, &lost, &done));
   return 0;
 }
