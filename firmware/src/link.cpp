@@ -40,6 +40,7 @@
 #include "pcmic.h"
 #include "usb_link.h"
 #include "net.h"
+#include "solo.h"
 #include "ui.h"
 
 static const char *firmware_build_id() {
@@ -434,6 +435,11 @@ static bool apply_usb_commands(JsonObjectConst doc) {
   if (doc["usb_note"].is<const char *>()) usb_link_note(doc["usb_note"]);
   if (doc["wifi_add"]["ssid"].is<const char *>()) net_add_wifi(doc["wifi_add"]["ssid"], doc["wifi_add"]["password"] | "");
   if (doc["wifi_clear"] | false) net_clear_wifi();
+  // 기기 단독 질문의 키 (solo.h). 값은 찍지 않는다 (companion/main.py --set-device-keys)
+  if (doc["claude_key"].is<const char *>() && !solo_set_key(SOLO_CLAUDE, doc["claude_key"])) ok = false;
+  if (doc["openai_key"].is<const char *>() && !solo_set_key(SOLO_OPENAI, doc["openai_key"])) ok = false;
+  // 진단용: 기기 단독 질문을 도우미 연결과 상관없이 해 본다 (초만큼 녹음, 0 이면 마지막 녹음 다시)
+  if (doc["solo_test"].is<int>()) solo_test(doc["solo_test"]);
   // 진단용: SD 카드의 마지막 동영상을 PC 로 보낸다
   if (doc["sd_pull"] == true && !photo_send_last_video()) ok = false;
   if (doc["health_clear"] == true) health_clear();

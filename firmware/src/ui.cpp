@@ -9,6 +9,7 @@
 #include "askpanel.h"
 #include "display.h"
 #include "history.h"
+#include "link.h"
 #include "mirror.h"
 #include "orcapanel.h"
 #include "orcabot.h"
@@ -808,7 +809,9 @@ void ui_refresh_talk() {
   UI_LOOP_ONLY();
   orcapanel_refresh();
   if (!mic_btn) return;
-  int st = askpanel_talk_state();
+  int ask_st = askpanel_talk_state();
+  // 받아쓰기는 PC 가 있어야 한다 (기기 단독은 질문만)
+  int st = ask_st == ASK_READY && !link_pc_connected() ? ASK_NO_PC : ask_st;
   bool wide = display_width() > display_height();
   lv_obj_set_style_bg_color(mic_btn, st == ASK_TALKING ? COLOR_MIC_ON : st == ASK_READY ? lv_color_hex(0x2E7D5B)
                                                                                       : COLOR_MIC_OFF, 0);
@@ -833,9 +836,9 @@ void ui_refresh_talk() {
   lv_label_set_text(mic_lbl, text);
   lv_obj_center(mic_lbl);
   if (ask_icon_sym) {
-    lv_obj_set_style_bg_color(lv_obj_get_parent(ask_icon_sym), st == ASK_NO_PC || st == ASK_NO_MIC ? COLOR_MIC_OFF
+    lv_obj_set_style_bg_color(lv_obj_get_parent(ask_icon_sym), ask_st == ASK_NO_PC || ask_st == ASK_NO_MIC ? COLOR_MIC_OFF
                                                                                               : lv_color_hex(0x2E7D5B), 0);
-    lv_obj_set_style_text_color(ask_icon_sym, st == ASK_NO_PC || st == ASK_NO_MIC ? COLOR_DIM : lv_color_white(), 0);
+    lv_obj_set_style_text_color(ask_icon_sym, ask_st == ASK_NO_PC || ask_st == ASK_NO_MIC ? COLOR_DIM : lv_color_white(), 0);
   }
 }
 

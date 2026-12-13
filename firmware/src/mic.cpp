@@ -22,6 +22,8 @@ static volatile bool ask = false;
 static volatile bool present = false;
 static volatile uint8_t level = 0;
 static volatile uint32_t target = 0;
+static int16_t *volatile cap_buf = nullptr;
+static volatile size_t cap_max = 0, cap_len = 0;
 
 // Wi-Fi(UDP) 패킷: [순번 4바이트][PCM 16bit little-endian 320샘플]
 struct __attribute__((packed)) Packet {
@@ -285,6 +287,11 @@ static void mic_task(void *) {
       set_present(false);
     }
 
+    int16_t *cap = cap_buf;
+    if (cap && cap_len + MIC_FRAME_SAMPLES <= cap_max) {
+      memcpy(cap + cap_len, packet.pcm, sizeof(packet.pcm));
+      cap_len = cap_len + MIC_FRAME_SAMPLES;
+    }
     packet.seq = seq++;
     switch (link_active()) {
       case LINK_USB:
@@ -332,6 +339,18 @@ bool mic_is_on() {
 
 void mic_set_ask(bool value) {
   ask = value;
+}
+
+void mic_capture_begin(int16_t *buf, size_t max_samples) {
+  cap_len = 0;
+  cap_max = max_samples;
+  cap_buf = buf;
+}
+
+size_t mic_capture_end() {
+  cap_buf = nullptr;
+  vTaskDelay(pdMS_TO_TICKS(30));  // 마이크 작업이 막 복사하던 한 묶음(20ms)이 끝날 때까지
+  return cap_len;
 }
 
 bool mic_present() {

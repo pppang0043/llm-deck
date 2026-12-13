@@ -4,6 +4,7 @@
 #include "link.h"
 #include "mic.h"
 #include "pcmic.h"
+#include "solo.h"
 #include "ui.h"
 
 LV_FONT_DECLARE(font_ko_14);
@@ -50,7 +51,8 @@ static lv_obj_t *add_label(lv_obj_t *parent, const char *text, const lv_font_t *
 
 int askpanel_talk_state() {
   if (talking) return ASK_TALKING;
-  if (!link_pc_connected()) return ASK_NO_PC;
+  // PC 도우미가 없으면 기기 단독 질문 (solo.h). 받아쓰기는 PC 가 있어야 한다 (press 가 막는다)
+  if (!link_pc_connected()) return solo_ready() ? ASK_READY : ASK_NO_PC;
   // 기기 마이크가 있으면 PC 마이크가 없어도 된다
   return mic_ok || mic_present() ? ASK_READY : ASK_NO_MIC;
 }
@@ -62,7 +64,9 @@ void askpanel_refresh() {
   lv_obj_set_style_text_color(talk_lbl, st == ASK_READY || st == ASK_TALKING ? lv_color_white() : COLOR_DIM, 0);
   // 가로 화면의 버튼은 좁아서 작은 글씨로 여러 줄로 쓴다
   lv_obj_set_style_text_font(talk_lbl, wide ? &font_ko_14 : &font_ko_20, 0);
-  if (wide) {
+  if (st == ASK_READY && !link_pc_connected()) {
+    lv_label_set_text(talk_lbl, wide ? LV_SYMBOL_AUDIO "\nClaude\n질문\n\n기기\n단독" : LV_SYMBOL_AUDIO "  눌러서 Claude 에 질문 (기기 단독)");
+  } else if (wide) {
     lv_label_set_text(talk_lbl, st == ASK_TALKING ? LV_SYMBOL_AUDIO "\nClaude\n질문\n\n다\n말하면\n다시\n누르기"
                                 : st == ASK_NO_PC ? "PC\n연결\n없음"
                                 : st == ASK_NO_MIC ? "PC\n마이크\n없음"
@@ -77,10 +81,27 @@ void askpanel_refresh() {
 }
 
 static bool press(bool dictate, const char *orca_id, bool browser = false) {
+  if (dictate && !talking && !link_pc_connected()) {
+    ui_toast("연결된 PC가 없습니다\nPC 도우미를 켜 주세요", 2500);
+    return false;
+  }
   int st = askpanel_talk_state();
   if (st == ASK_NO_PC) ui_toast("연결된 PC가 없습니다\nPC 도우미를 켜 주세요", 2500);
   if (st == ASK_NO_MIC) ui_toast(pcmic_why()[0] ? pcmic_why() : "PC에 쓸 수 있는 마이크가 없습니다", 2500);
   if (st != ASK_READY) return false;
+  if (!link_pc_connected()) {
+    const char *why = solo_start();
+    if (why) {
+      ui_toast(why, 2500);
+      return false;
+    }
+    talking = true;
+    dictating = false;
+    stop_resends = 0;
+    lv_label_set_text(state_lbl, "듣는 중... 말하세요");
+    askpanel_refresh();
+    return true;
+  }
   // 기기 마이크가 있으면 녹음하는 동안 소리를 PC 로 보내고 "dev_mic" 로 알린다 (PC 가 PC 마이크보다 먼저 쓴다)
   bool dev = mic_present();
   char json[128];
@@ -128,6 +149,13 @@ const char *askpanel_dictate_target() {
 
 bool askpanel_release() {
   if (!talking) return false;
+  if (solo_recording()) {
+    solo_stop(false);
+    talking = false;
+    lv_label_set_text(state_lbl, "받아 적는 중...");
+    askpanel_refresh();
+    return true;
+  }
   stop_json = voice && !dictating ? "{\"ask\":\"stop\",\"voice\":true}" : "{\"ask\":\"stop\"}";
   link_send_event(stop_json);
   stop_resends = STOP_RESENDS;
@@ -177,11 +205,8 @@ static void mute_event(lv_event_t *e) {
 }
 
 static void new_event(lv_event_t *e) {
-  if (!link_pc_connected()) {
-    ui_toast("연결된 PC가 없습니다\nPC 도우미를 켜 주세요", 2500);
-    return;
-  }
-  link_send_event("{\"ask\":\"new\"}");
+  // 기기 단독 질문은 한 번에 하나라 이어 대화가 없다: 화면만 지운다
+  if (link_pc_connected()) link_send_event("{\"ask\":\"new\"}");
   lv_label_set_text(q_lbl, "");
   lv_label_set_text(a_lbl, "");
 }
@@ -270,7 +295,8 @@ void askpanel_show(bool on) {
   } else {
     // 듣는 중에 다른 화면으로 가면 녹음을 버린다
     if (talking && !dictating) {
-      link_send_event("{\"ask\":\"cancel\"}");
+      if (solo_recording()) solo_stop(true);
+      else link_send_event("{\"ask\":\"cancel\"}");
       talking = false;
       mic_set_ask(false);
       askpanel_refresh();
@@ -340,6 +366,15 @@ void askpanel_set(JsonObjectConst ask) {
 }
 
 void askpanel_loop() {
+  static SoloView solo;
+  if (solo_poll(&solo)) {
+    JsonDocument doc;
+    doc["state"] = solo.state;
+    doc["q"] = solo.q;
+    doc["a"] = solo.a;
+    doc["done"] = solo.done;
+    askpanel_set(doc.as<JsonObjectConst>());
+  }
   if (stop_resends > 0 && millis() - stop_ms >= STOP_RESEND_MS) {
     stop_ms = millis();
     stop_resends--;

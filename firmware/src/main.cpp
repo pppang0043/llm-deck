@@ -12,6 +12,7 @@
 #include "camera_ui.h"
 #include "gallery.h"
 #include "cloud.h"
+#include "solo.h"
 #include "display.h"
 #include "imu.h"
 #include "link.h"
@@ -423,6 +424,7 @@ void setup() {
   ble_link_init();
   mem_log("ble");
   cloud_init();
+  solo_init();
   mem_log("cloud");
   photo_init();
   mem_log("photo");
