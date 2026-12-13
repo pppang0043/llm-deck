@@ -837,6 +837,19 @@ def test_bots_with_decisions_first(o):
     assert rows[0]["d"] == [7, 9]  # 기기가 풀린 결정의 알림만 지우게 대기 결정 번호를 보낸다
 
 
+def test_requestion_on_same_item_changes_decision_id(o):
+    # 봇은 답을 받은 항목에 같은 번호로 새 질문을 건다: 기기 "d" 가 달라져야 옛 알림이 지워지고 새 질문이 울린다
+    def d_for(event):
+        o.bots = [{"id": "b" * 8, "name": "B", "items": [{"number": 146, "question": {"eventId": event}}]}]
+        o.bots_at = orca.time.monotonic()
+        rows = []
+        o._add_bots(rows, {})
+        return rows[0]["d"]
+    first = d_for("e2790")
+    assert first == d_for("e2790") and 0 < first[0] < 2 ** 31  # 같은 질문은 같은 id, 기기 int 에 들어간다
+    assert d_for("e2795") != first
+
+
 def test_dictated_decision_goes_to_item(o, monkeypatch):
     # 결정 창의 받아쓰기: 받아 적은 글이 선택지 답과 같은 --item 경로로 "결정 n: 글" 이 된다. 한 번만 쓴다
     calls = picked_bot(o, monkeypatch, need=1)
