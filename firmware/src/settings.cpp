@@ -910,7 +910,7 @@ static void build_display(lv_obj_t *parent) {
                             mir_split_changed);
   mir_follow_sw = add_switch(add_row(p, "PC 선택 따라가기", "미러링 중 PC 의 ORCA 세션"), mirror_follow_pc,
                              mir_follow_changed);
-  add_note(p, "화면 보호기는 시계를 30초마다 옮기고 밝기를 낮춰 화면 잔상과 백라이트 닳음을 줄입니다.");
+  add_note(p, "화면 보호기는 시계를 30초마다 옮기고 밝기를 낮춰 화면 잔상과 백라이트 닳음을 줄입니다. 전원이 연결돼 있으면 보호기 대신 60분 뒤 밝기를 낮추고, 3시간 뒤 화면을 끕니다.");
   add_note(p, "미러링 때 나눠 쓰기: 끄면 미러링을 시작해도 기기 LCD 가 PC 창과 같은 화면으로 남습니다 (지금 하던 화면 유지). PC 선택 따라가기: 끄면 PC 에서 ORCA 세션을 골라도 기기 화면이 ORCA 로 바뀌거나 팝업이 열리지 않습니다.");
   add_note(p, "회전 되돌리기: 화면 위 회전 버튼으로 돌린 뒤 기기를 5분 동안 같은 방향으로 세워 두면, 기울기에 맞는 방향으로 돌아옵니다 (자동 회전이 켜져 있을 때).");
 }

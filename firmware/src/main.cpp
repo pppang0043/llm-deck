@@ -159,11 +159,12 @@ static void follow_tilt() {
 
 // 배터리 절약: 배터리로만 쓰는 동안 만지지 않으면 1분 뒤 어둡게, 3분 뒤 화면을 끈다.
 // 화면 보호기: 배터리로만 쓸 때 정해 둔 시간(기본 5분) 동안 만지지 않으면 어두운 시계 화면으로 바꾼다.
-// 전원이 연결돼 있으면 보호기를 띄우지 않고, 그 시간이 지나면 지금 화면 그대로 밝기만 낮춘다.
+// 전원이 연결돼 있으면 보호기를 띄우지 않고, 보호기 설정과 상관없이 60분 뒤 지금 화면 그대로 밝기만 낮춘다 (S31 과 같다).
 // 전원이 연결돼 있어도 3시간 동안 알림·조작이 없으면 화면을 끈다 (첫 터치는 깨우기만 한다).
 // 터치·BOOT 버튼·알림이 있으면 다시 켠다. 카메라를 쓰는 중에는 둘 다 하지 않는다.
 #define DIM_AFTER_MS 60000
 #define OFF_AFTER_MS 180000
+#define POWERED_DIM_AFTER_MS (60 * 60 * 1000UL)
 #define POWERED_OFF_AFTER_MS (3 * 60 * 60 * 1000UL)
 // 보호기 화면의 밝기. 검은 바탕이라 백라이트를 낮춰도 시계는 잘 보인다.
 #define SAVER_BRIGHTNESS 20
@@ -241,7 +242,7 @@ static void power_save() {
   if (manual) level = 0;
   screen_resting = manual || level == 0 || saver;
   if (saver && level > 0) level = min(level, (uint8_t)SAVER_BRIGHTNESS);
-  if (idle_long && powered && level > 0) level = min(level, (uint8_t)IDLE_BRIGHTNESS);
+  if (powered && !busy && idle > POWERED_DIM_AFTER_MS && level > 0) level = min(level, (uint8_t)IDLE_BRIGHTNESS);
   // 사진·동영상을 보내거나 카드에 쓰는 중에는 잠들지 않는다
   bool transferring = photo_sending() || photo_streaming() || sd_video_active();
   // 수동 절전은 USB 전원에서도 CPU 를 낮추되 녹음/전송/카메라는 기존 속도를 유지한다.
