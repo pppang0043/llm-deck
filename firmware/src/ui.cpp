@@ -851,6 +851,7 @@ static void rotate_btn_event(lv_event_t *e) {
 static void go_back() {
   if (view == VIEW_HOME) return;
   if (view == VIEW_SETTINGS && settings_back()) return;
+  if (view == VIEW_ORCA && orcabot_back()) return;  // 봇 대화·결정 창에서는 봇 목록으로
   if (!home_classic() && (view == VIEW_ASK || view == VIEW_SETTINGS)) {
     view = VIEW_MORE;
     apply_view();
