@@ -389,14 +389,15 @@ void quickpanel_resolve(const char *tag) {
   for (QuickPanel &p : panels) if (p.open) open_panel(p);  // 보던 목록에서도 뺀다
 }
 
-void quickpanel_notify(const char *text, const char *tag) {
+void quickpanel_notify(const char *text, const char *tag, bool quiet) {
   if (!inbox || !text || !*text) return;
   inbox->push(text, tag);
   refresh_counts();
-  display_poke();
+  if (!quiet) display_poke();
   ui_log_alert(text, tag);  // 읽음 처리한 뒤에도 설정 > 알림 기록에서 다시 볼 수 있게
   // 이미 알림을 보는 중이면 새 완료 문구를 그 자리 목록에 더한다.
   for (QuickPanel &p : panels) if (p.open) { open_panel(p); return; }
+  if (quiet) return;
   bool sticky = tag && *tag;
   if (banner_sticky && !sticky) return;  // 결정 대기 팝업을 완료 소식이 덮지 않는다 (알림함에는 남는다)
   banner_sticky = sticky;
