@@ -18,7 +18,7 @@ LV_FONT_DECLARE(font_ko_20);
 #define ITEM_OPTIONS 4    // MAX_OPTIONS
 #define MAX_DECISIONS 8   // MAX_DECISION_IDS
 #define SIDE 8
-#define HEAD_H 48         // 대화 화면 위: < 봇, 이름, 상태
+#define TAB_MIN 56        // 봇을 골랐을 때 탭 폭 (세로 화면의 탭 폭과 같다). 남는 폭은 봇 이름
 #define FOOT_H 52         // 대화 화면 아래: 말하기, 결정
 #define CARD_H 44         // 봇 목록 한 줄: 상태 점, 이름, 오른쪽에 상태 (홈 신호등과 같은 모양)
 #define TAP_H 48          // 결정 창·탭의 누르는 높이
@@ -68,7 +68,9 @@ static int bot_n, seen_n;
 static bool seen_ok;
 static Chat *chat, *chat_in;
 
-static lv_obj_t *tab_btn[2], *view, *list, *talk, *head_name, *head_state, *msgs, *say_btn, *decide_btn, *decide;
+static lv_obj_t *tab_btn[2], *view, *list, *talk, *head_name, *msgs, *say_btn, *decide_btn, *decide;
+static int tabs_x, tabs_y, tabs_w, tabs_h;  // 상태줄에서 탭(과 봇 이름)이 쓰는 자리
+static void place_tabs();
 static int view_w = 320, view_h = 178;
 static bool tab_bot = true;  // 봇 탭이 기본이다 (S31 과 같다). 봇이 없으면 세션을 보인다
 static bool visible;
@@ -514,15 +516,16 @@ static void redraw() {
   // 열린 세션이 없으면 세션 탭을 흐리게 '세션 0' 으로 (들어가도 빈 화면이다)
   bool no_sessions = orcapanel_session_count() == 0;
   lv_obj_t *session_lbl = lv_obj_get_child(tab_btn[1], 0);
-  set_text(session_lbl, no_sessions ? "세션 0" : "세션");
+  if (!tabs_w) set_text(session_lbl, no_sessions ? "세션 0" : "세션");  // 자리를 받으면 place_tabs 가 정한다
   lv_obj_set_style_text_color(session_lbl, lv_color_hex(no_sessions && orcabot_tab_shown() ? C_DIM : C_TEXT), 0);
+  if (open_id[0] && !find_bot(open_id)) open_id[0] = 0;  // 봇이 사라졌다
+  if (tabs_w) place_tabs();
   if (!shown) {
     lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
     return;
   }
   lv_obj_clear_flag(view, LV_OBJ_FLAG_HIDDEN);
   const Bot *open = open_id[0] ? find_bot(open_id) : nullptr;
-  if (open_id[0] && !open) open_id[0] = 0;  // 봇이 사라졌다
   if (!open) {
     lv_obj_add_flag(talk, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(decide, LV_OBJ_FLAG_HIDDEN);
@@ -550,9 +553,6 @@ static void redraw() {
   char name[96];
   bot_name(*open, name, sizeof(name));
   set_text(head_name, name);
-  uint32_t color;
-  set_text(head_state, state_name(*open, &color));
-  lv_obj_set_style_text_color(head_state, lv_color_hex(color), 0);
   bool got = loaded();
   if (msgs_dirty) {
     msgs_dirty = false;
@@ -852,14 +852,37 @@ void orcabot_show_tabs(bool on) {
   redraw();
 }
 
-void orcabot_place_tabs(int x, int y, int w, int h) {
-  if (!view) return;
-  int tab_w = (w - 6) / 2;
+// 봇을 고르면 상태줄이 '< 봇이름 [봇][세션]' 이 된다 (따로 있던 '< 봇' 줄 대신). 목록에서는 탭이 자리를 다 쓴다
+static void place_tabs() {
+  bool named = !lv_obj_has_flag(tab_btn[0], LV_OBJ_FLAG_HIDDEN) && visible && orcabot_tab_shown() && open_id[0];
+  int tab_w = (tabs_w - 6) / 2;
+  int name_w = named ? tabs_w - 2 * (TAB_MIN + 6) : 0;
+  if (name_w >= 24) tab_w = TAB_MIN;  // 이름 자리가 없으면 (세로 화면) 이름은 숨기고 탭은 그대로
+  else named = false;
+  int x = tabs_x + tabs_w - (2 * tab_w + 6);
+  // 봇 이름 옆 좁은 탭에는 '세션 0' 이 들어가지 않아 수는 뺀다 (흐린 색은 그대로)
+  set_text(lv_obj_get_child(tab_btn[1], 0), orcapanel_session_count() == 0 && !named ? "세션 0" : "세션");
   for (int i = 0; i < 2; i++) {
-    lv_obj_set_size(tab_btn[i], tab_w, h);
-    lv_obj_set_pos(tab_btn[i], x + i * (tab_w + 6), y);
+    lv_obj_set_size(tab_btn[i], tab_w, tabs_h);
+    lv_obj_set_pos(tab_btn[i], x + i * (tab_w + 6), tabs_y);
     lv_obj_set_width(lv_obj_get_child(tab_btn[i], 0), tab_w - 8);
   }
+  if (named) {
+    // 바탕을 칠해 숨은 상태 글자 옆의 PC 마이크 표시를 덮는다 (목록에서는 봇 탭이 덮는다)
+    lv_obj_set_size(head_name, name_w, tabs_h);
+    lv_obj_set_style_pad_top(head_name, (tabs_h - lv_font_get_line_height(&font_ko_20)) / 2, 0);
+    lv_obj_set_pos(head_name, tabs_x, tabs_y);
+    lv_obj_clear_flag(head_name, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(head_name);
+  } else {
+    lv_obj_add_flag(head_name, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void orcabot_place_tabs(int x, int y, int w, int h) {
+  if (!view) return;
+  tabs_x = x, tabs_y = y, tabs_w = w, tabs_h = h;
+  place_tabs();
 }
 
 void orcabot_refresh() { redraw(); }
@@ -895,13 +918,11 @@ void orcabot_build(lv_obj_t *panel) {
   talk = lv_obj_create(view);
   plain(talk);
   lv_obj_add_flag(talk, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_t *back = button(talk, C_LINE, "< 봇", 76, HEAD_H - 4);
-  lv_obj_set_pos(back, SIDE, 2);
-  lv_obj_set_style_text_font(lv_obj_get_child(back, 0), &font_ko_20, 0);
-  lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, nullptr);
-  head_name = one_line20(talk, C_TEXT, "", 100);
-  head_state = one_line(talk, C_DIM, "", 72);
-  lv_obj_set_style_text_align(head_state, LV_TEXT_ALIGN_RIGHT, 0);
+  // 봇 이름은 상태줄 탭 왼쪽에 둔다. 목록으로 돌아가기는 상태줄 왼쪽 끝 '<' (ui.cpp go_back)
+  head_name = one_line20(lv_obj_get_parent(panel), C_TEXT, "", 100);
+  lv_obj_set_style_bg_color(head_name, lv_color_hex(0x101418), 0);
+  lv_obj_set_style_bg_opa(head_name, LV_OPA_COVER, 0);
+  lv_obj_add_flag(head_name, LV_OBJ_FLAG_HIDDEN);
   msgs = scroller(talk);
   lv_obj_set_style_pad_hor(msgs, SIDE, 0);
   lv_obj_set_style_pad_row(msgs, 6, 0);
@@ -935,11 +956,8 @@ void orcabot_layout(int w, int h) {
   lv_obj_set_size(view, w, h);
   lv_obj_set_size(list, w, h);
   lv_obj_set_size(talk, w, h);
-  lv_obj_set_pos(head_name, SIDE + 84, 12);
-  lv_obj_set_width(head_name, width - 84 - 76);
-  lv_obj_set_pos(head_state, w - SIDE - 72, 16);
-  lv_obj_set_pos(msgs, 0, HEAD_H + 2);
-  lv_obj_set_size(msgs, w, h - HEAD_H - FOOT_H - 8);
+  lv_obj_set_pos(msgs, 0, 2);
+  lv_obj_set_size(msgs, w, h - FOOT_H - 8);
   lv_obj_set_pos(say_btn, SIDE, h - FOOT_H - 2);
   lv_obj_set_pos(decide_btn, w - SIDE - 70, h - FOOT_H - 2);
   lv_obj_set_pos(decide, SIDE, 0);
