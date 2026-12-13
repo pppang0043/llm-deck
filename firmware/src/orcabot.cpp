@@ -38,7 +38,7 @@ struct Bot {
   char title[96];
   char state[16];
   int need;
-  int d[MAX_DECISIONS];  // 기다리는 결정 번호 (도우미 "d")
+  int d[MAX_DECISIONS];  // 기다리는 결정 id (도우미 "d", 비교와 알림 꼬리표에만 쓴다)
   int dn;
   bool has_d;
   uint32_t asked_at;  // 이 봇의 결정 알림음을 마지막으로 낸 때 (S31 ORCA_QUIET_MS)
@@ -652,11 +652,12 @@ static void tag_of(char *out, size_t size, const char *id, int n) {
 
 static bool has_num(const Bot &b, int n) { return orca_has_num(b.d, b.dn, n); }
 
-// n 0: 번호를 모르는 옛 도우미 (결정 수로 알린다)
+// n: 도우미 "d" 의 결정 id (항목 번호와 질문 eventId 로 만든 값이라 화면에는 쓰지 않는다, companion/orca.py Orca._alert_id).
+// 0 이면 번호를 모르는 옛 도우미 (결정 수로 알린다)
 static void notify_decision(const Bot &b, int n, bool quiet) {
   char name[96], text[200], tag[32];
   bot_name(b, name, sizeof(name));
-  if (n) snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - 결정 %d", name, n);
+  if (n) snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - 새 결정", name);
   else snprintf(text, sizeof(text), "ORCA 결정 대기\n%s - %d건", name, b.need);
   tag_of(tag, sizeof(tag), b.id, n);
   quickpanel_notify(text, tag, quiet);

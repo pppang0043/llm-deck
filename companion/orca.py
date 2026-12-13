@@ -40,6 +40,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from pathlib import Path
 
 import popbuttons
@@ -61,7 +62,7 @@ DETAIL_BYTES = 1000  # 결정 본문 (ORCA question.text, 기기 detail 1024). "
 DETAIL_MORE = "… (Orca에서 보기)"
 CHAT_MAX_MSGS = 10  # 기기 DECK_CHAT_LINES
 MAX_ITEMS, MAX_OPTIONS = 3, 4  # 기기 DECK_CHAT_ITEMS, DECK_ITEM_OPTIONS
-MAX_DECISION_IDS = 8  # 기기 DECK_MAX_DECISIONS: 봇 줄의 대기 결정 번호 "d" (기기가 풀린 결정의 알림만 지운다)
+MAX_DECISION_IDS = 8  # 기기 DECK_MAX_DECISIONS: 봇 줄의 대기 결정 id "d" (기기가 풀린 결정의 알림만 지운다, Orca._alert_id)
 ANSWER_LOG = 5  # PC 창 "보낸 답"에 남기는 최근 결과 수
 DICTATE_ITEM_S = 120  # 결정 받아쓰기를 누른 뒤 이 안에 받아 적은 글만 그 항목의 답으로 본다 (녹음 60초 + 받아쓰기)
 BOT_CHAT_SECONDS = 3  # 일하는 중인 봇의 대화는 이만큼 자주 미리 읽는다 (새 답이 누르기 전에 와 있게. 봇마다 약 0.2초)
@@ -1043,6 +1044,13 @@ class Orca:
         q = item.get("question")
         return item.get("number"), q.get("eventId") if isinstance(q, dict) else None
 
+    @classmethod
+    def _alert_id(cls, item: dict) -> int:
+        """기기 "d" 의 결정 id: 항목 번호와 질문 eventId 로 만든다 (s31-deck 과 같다). 봇은 답을 받은 항목에 같은 번호로 새 질문을 다시 건다.
+        번호만 보내면 ORCA 에서 답한 뒤 다음 읽기 전에 새 질문이 오면 기기가 옛 알림을 지우지 않고 새 질문도 알리지 않는다 (2026-12-14 MACnager 146)"""
+        number, event = cls._question_key(item)
+        return (zlib.crc32(f"{number}:{event}".encode()) & 0x7FFFFFFF or number) if event else number
+
     def _mark_answered(self, handle: str, number: int) -> None:
         """기기에서 답했다: 그 질문을 바로 결정 수에서 뺀다 (봇이 처리할 때까지 기다리지 않는다)"""
         bot = next((b for b in self.bots if handle == "bot:" + b["name"]), None)
@@ -1135,7 +1143,7 @@ class Orca:
             # 결정 기다림은 permission (빨강, 알림). 기기는 봇 줄이면 "결정 대기"로 적는다
             title = f"{bot['name']} · 결정 {need}" if need else bot["name"]
             front.append({"id": short, "t": title[:30], "p": "bot", "s": "permission" if need else bot.get("state", "idle"),
-                          "n": need, "d": [i["number"] for i in bot.get("items") or [] if isinstance(i.get("number"), int)][:MAX_DECISION_IDS]})
+                          "n": need, "d": [self._alert_id(i) for i in bot.get("items") or [] if isinstance(i.get("number"), int)][:MAX_DECISION_IDS]})
             handles[short] = handle
         front.sort(key=lambda r: r["n"] == 0)  # 결정을 기다리는 봇이 먼저 (그 안에서는 원래 순서)
         rows[:0] = front
