@@ -7,6 +7,8 @@
 #include <esp_task_wdt.h>
 #include <time.h>
 
+#include "battery.h"
+#include "battery_level.h"
 #include "crash_log.h"
 
 // 재시작(패닉, 감시 장치, 소프트웨어 재시작)해도 지워지지 않는 곳. 전원을 새로 넣으면 지워진다.
@@ -15,6 +17,11 @@ RTC_NOINIT_ATTR static uint32_t rtc_magic;
 RTC_NOINIT_ATTR static uint32_t rtc_uptime_s;
 RTC_NOINIT_ATTR static uint32_t rtc_min_internal;
 RTC_NOINIT_ATTR static CrashLog rtc_crash;
+// 직전 전원 상태 (1초마다). 오류 재시작이 배터리 저전압 때문인지 가린다
+#define POWER_EXTERNAL 1
+#define POWER_BATTERY 2
+#define POWER_LOW 3  // 외부 전원 없이 보정 전 CUTOFF_RESUME_MV 아래
+RTC_NOINIT_ATTR static uint8_t rtc_power;
 // 이만큼 살아남으면 연달아 죽는 중이 아니다
 #define CRASH_SURVIVED_MS (5 * 60 * 1000UL)
 
@@ -38,6 +45,10 @@ static bool when_saved = false;
 // 저장된 마지막 오류
 static uint8_t err_reason = 0;
 static uint32_t err_uptime_s = 0, err_count = 0;
+// 이유별 횟수 (count 는 예전부터 모두 더한 값). 이 키들은 2026-12-16 펌웨어부터 센다
+static const char *const KIND_KEYS[] = {"n_brown", "n_panic", "n_wdt", "n_lowbat"};
+static uint32_t kinds[4];
+static bool err_low = false;
 static int64_t err_when = 0;
 
 static const char *reason_text(int r) {
@@ -91,10 +102,18 @@ void health_init() {
   err_reason = prefs.getUChar("reason", 0);
   err_uptime_s = prefs.getUInt("uptime", 0);
   err_when = prefs.getLong64("when", 0);
+  err_low = prefs.getBool("low", false);
+  for (int i = 0; i < 4; i++) kinds[i] = prefs.getUInt(KIND_KEYS[i], 0);
 
   error_reset = is_error(reason);
   if (error_reset) {
     err_count++;
+    int kind = reason == ESP_RST_BROWNOUT ? 0 : reason == ESP_RST_PANIC ? 1 : 2;
+    prefs.putUInt(KIND_KEYS[kind], ++kinds[kind]);
+    // 배터리만으로 저전압이던 중에 난 것은 따로 센다 (패닉도 전압이 떨어지며 날 수 있다)
+    err_low = have_rtc && rtc_power == POWER_LOW;
+    if (err_low) prefs.putUInt(KIND_KEYS[3], ++kinds[3]);
+    prefs.putBool("low", err_low);
     err_reason = reason;
     err_uptime_s = prev_uptime;
     err_when = 0;  // 시각은 시계가 맞춰진 뒤에 적는다
@@ -105,9 +124,12 @@ void health_init() {
   }
   char up[24];
   format_duration(prev_uptime, up, sizeof(up));
-  Serial.printf("[health] reset: %s (%d)%s%s, internal min before %u, errors so far %lu\n", reason_text(reason),
-                (int)reason, have_rtc ? ", ran " : "", have_rtc ? up : "", (unsigned)prev_min,
-                (unsigned long)err_count);
+  static const char *const POWER[] = {"unknown", "external", "battery", "low battery"};
+  Serial.printf("[health] reset: %s (%d)%s%s, power before %s, internal min before %u, errors so far %lu "
+                "(brownout %lu, panic %lu, watchdog %lu; on low battery %lu)\n",
+                reason_text(reason), (int)reason, have_rtc ? ", ran " : "", have_rtc ? up : "",
+                POWER[have_rtc && rtc_power <= POWER_LOW ? rtc_power : 0], (unsigned)prev_min, (unsigned long)err_count,
+                (unsigned long)kinds[0], (unsigned long)kinds[1], (unsigned long)kinds[2], (unsigned long)kinds[3]);
 
   esp_ota_img_states_t state;
   const esp_partition_t *running = esp_ota_get_running_partition();
@@ -121,6 +143,7 @@ void health_init() {
 
   rtc_magic = RTC_MAGIC;
   rtc_uptime_s = 0;
+  rtc_power = 0;
   rtc_min_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
 }
 
@@ -130,6 +153,10 @@ void health_loop() {
   checked_ms = millis();
   rtc_uptime_s = millis() / 1000;
   rtc_min_internal = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  // 배터리가 없으면 (USB 전원으로만 켜짐) 외부 전원이다
+  rtc_power = battery_external_power() || battery_pct() < 0 ? POWER_EXTERNAL
+              : battery_raw_mv() < CUTOFF_RESUME_MV     ? POWER_LOW
+                                                        : POWER_BATTERY;
   static bool survived = false;
   if (!survived && millis() > CRASH_SURVIVED_MS) {
     survived = true;
@@ -168,7 +195,7 @@ bool health_last_error(char *out, size_t size) {
     localtime_r(&t, &local);
     snprintf(when, sizeof(when), "%d/%d %02d:%02d ", local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
   }
-  snprintf(out, size, "%s%s (%s 켜진 뒤)", when, reason_text(err_reason), up);
+  snprintf(out, size, "%s%s (%s 켜진 뒤%s)", when, reason_text(err_reason), up, err_low ? ", 배터리 저전압" : "");
   return true;
 }
 
@@ -197,6 +224,8 @@ void health_clear() {
   err_reason = 0;
   err_uptime_s = 0;
   err_when = 0;
+  err_low = false;
+  memset(kinds, 0, sizeof(kinds));
   error_reset = false;
   prefs.clear();
   Serial.println("[health] error record cleared");

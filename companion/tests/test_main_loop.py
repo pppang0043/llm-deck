@@ -250,7 +250,7 @@ class Rig:
             return part
         return build
 
-    def _connect(self, names, cfg, on_audio, on_event, on_photo, on_video):
+    def _connect(self, names, cfg, on_audio, on_event, on_photo, on_video, report=True):
         self.connects.append(names)
         self.on_event = on_event
         self.on_audio = on_audio
@@ -507,10 +507,29 @@ def test_mirror_reads_the_current_transport(rig):
     assert rig.parts["Mirror"].get_transport() is usb
 
 
-def test_no_device_keeps_sharing_limits_only(rig):
-    rig.run(ticks=2)
+def test_no_device_keeps_sharing_limits_only(rig, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(main.time, "time", lambda: now[0])
+    rig.on_sleep = lambda n: now.__setitem__(0, now[0] + 20)
+    rig.run(ticks=3)
+    # 몇 초마다 돌아와도 한도 공유는 INTERVAL(30초)마다만
     assert rig.parts["Collector"].limits_only == [True, True]
-    assert rig.sleeps == [2, 2]
+    assert rig.sleeps == [2, 2, 2]
+
+
+def test_missing_device_backs_off_radios_and_log(rig, monkeypatch, capsys):
+    # 10분 넘게 못 찾으면 블루투스·Wi-Fi 는 3분마다, USB 는 매번. 기록은 처음과 10분마다 한 줄
+    now = [1000.0]
+    monkeypatch.setattr(main.time, "time", lambda: now[0])
+    rig.on_sleep = lambda n: now.__setitem__(0, now[0] + 60)
+    rig.run(ticks=20)
+    full = [n for n in rig.connects if n != ["usb"]]
+    assert rig.connects[:11] == [["usb", "wifi", "ble"]] * 11
+    assert rig.connects[11:14] == [["usb"]] * 2 + [["usb", "wifi", "ble"]]  # 3분마다
+    assert len(full) == 11 + 3
+    out = capsys.readouterr().out
+    assert out.count("기기를 찾지 못했습니다 (usb, wifi, ble)") == 1
+    assert out.count("분째 기기를 찾지 못했습니다") == 1
 
 
 def test_send_failure_closes_and_reconnects(rig):

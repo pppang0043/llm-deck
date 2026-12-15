@@ -9,8 +9,6 @@
 #include "usb_link.h"
 #include "video.h"
 
-// 이보다 낮으면 배터리가 꽂혀 있지 않은 것으로 본다
-#define NO_BATTERY_MV 2500
 
 static float smooth_mv = 0;
 static BatteryLevel level;
@@ -109,6 +107,7 @@ static int read_raw_mv() {
 }
 
 static int raw_mv = 0;  // 마지막으로 잰 보정 전 값
+static bool empty = false;  // 저전압 차단 (battery_empty)
 
 static int read_mv() {
   raw_mv = read_raw_mv();
@@ -322,18 +321,30 @@ struct __attribute__((packed)) BatSample {
 };
 static BatSample bat_log[LOG_MAX];
 static int bat_log_n = 0;
+// 이미 PC 로 보낸 앞쪽 기록 수. 도우미가 다시 붙을 때마다 40칸을 모두 다시 보냈다 (2026-12-15). NVS 에 두어 다시 켜도 이어 간다
+static int bat_log_sent = 0, bat_log_sent_saved = 0;
+
+static void save_log_sent() {
+  if (bat_log_sent == bat_log_sent_saved) return;
+  bat_log_sent_saved = bat_log_sent;
+  prefs.putShort("bat_log_sent", bat_log_sent);
+}
 static uint16_t battery_minutes = 0;
 
 static void log_discharge() {
   static bool first = true;
   ++battery_minutes;
   if (battery_minutes % LOG_EVERY_MIN) return;
-  if (bat_log_n == LOG_MAX) memmove(bat_log, bat_log + 1, sizeof(BatSample) * --bat_log_n);
+  if (bat_log_n == LOG_MAX) {
+    memmove(bat_log, bat_log + 1, sizeof(BatSample) * --bat_log_n);
+    if (bat_log_sent) bat_log_sent--;
+  }
   bat_log[bat_log_n++] = {battery_minutes, (uint16_t)raw_mv, (uint8_t)battery_pct(),
                           (uint8_t)(ledcRead(LCD_BL) * 100 / 1023), (uint8_t)(getCpuFrequencyMhz() / 10),
                           (uint8_t)((first ? 1 : 0) | (camera_ui_open() || video_recording() ? 2 : 0))};
   first = false;
   prefs.putBytes("bat_log", bat_log, sizeof(BatSample) * bat_log_n);
+  save_log_sent();
 }
 
 // 한 줄씩 보내다 PC 가 받아 가지 않으면 (USB 가 멈춤) 그만둔다. 줄마다 최대 0.4초씩 기다려 화면이 1분 넘게 멈출 수 있다
@@ -347,16 +358,18 @@ static bool send_line(const char *fmt, ...) {
   return Serial.write((const uint8_t *)buf, n) == (size_t)n;
 }
 
+// 아직 보내지 않은 것만 보낸다
 static void print_discharge_log() {
-  if (!send_line("[battery-log] %d samples every %d min, scale %.4f, full raw %d\n", bat_log_n, LOG_EVERY_MIN, scale,
-                 full_raw))
+  if (!send_line("[battery-log] %d new of %d samples every %d min, scale %.4f, full raw %d\n", bat_log_n - bat_log_sent,
+                 bat_log_n, LOG_EVERY_MIN, scale, full_raw))
     return;
-  for (int i = 0; i < bat_log_n; i++) {
-    const BatSample &s = bat_log[i];
+  for (; bat_log_sent < bat_log_n; bat_log_sent++) {
+    const BatSample &s = bat_log[bat_log_sent];
     if (!send_line("[battery-log] %u min, raw %u mV, %u%%, backlight %u%%, cpu %u MHz%s%s\n", s.minute, s.raw_mv, s.pct,
                    s.backlight, s.cpu_mhz10 * 10, s.flags & 1 ? ", boot" : "", s.flags & 2 ? ", camera" : ""))
-      return;
+      break;
   }
+  save_log_sent();
 }
 
 static void update(int mv) {
@@ -378,6 +391,7 @@ static void update(int mv) {
   if (charging != was_charging) {
     if (!charging) {  // 뽑았다: 이번 방전을 새로 적는다
       bat_log_n = 0;
+      bat_log_sent = 0;  // NVS 에는 새 기록을 처음 적을 때 함께 쓴다 (log_discharge)
       battery_minutes = 0;
     }
     restart_readings();
@@ -400,6 +414,7 @@ void battery_init() {
   scale_manual = prefs.getBool("bat_manual", false);
   full_raw = prefs.getShort("bat_full_raw", 0);
   bat_log_n = prefs.getBytes("bat_log", bat_log, sizeof(bat_log)) / sizeof(BatSample);
+  bat_log_sent = bat_log_sent_saved = min<int>(prefs.getShort("bat_log_sent", 0), bat_log_n);
   // 가장 높은 평탄 값을 쓰기 전에 저장한 자동 배율은 덜 찬 값에 맞춘 것일 수 있어 버린다
   // (ADC 자체 보정만 써도 그보다 가깝다: 충전 끝 4151~4158mV 로 4150 과 0.2% 차이)
   if (!full_raw && scale_saved && !scale_manual) {
@@ -504,7 +519,7 @@ void battery_loop() {
     log_printed = false;
   } else if (!linked_ms) {
     linked_ms = millis();
-  } else if (!log_printed && bat_log_n && millis() - linked_ms > 30000) {
+  } else if (!log_printed && bat_log_n > bat_log_sent && millis() - linked_ms > 30000) {
     log_printed = true;  // 도우미가 포트를 연 뒤에 보낸다
     print_discharge_log();
   }
@@ -516,12 +531,44 @@ void battery_loop() {
     check_full(raw_mv);
     track_drain();
     if (!charging && raw_mv >= NO_BATTERY_MV) log_discharge();
-    Serial.printf("[battery] %d mV (now %d, raw %d), %d%% (voltage %d%%), %s%s\n", battery_mv(), mv, raw_mv,
-                  battery_pct(), charging ? battery_mv_to_pct(battery_mv()) : battery_discharge_pct(battery_mv()),
-                  linked ? "USB power" : charging ? "charger" : "on battery",
-                  full ? ", full" : "");
-    if (charging) Serial.printf("[battery] charge offset %d mV\n", level.charge_offset_mv());
+    // 잔량이 바뀔 때와 10분마다만 남긴다 (1분마다 2줄이 도우미 기록을 채웠다). 빼는 값은 바뀔 때만
+    static int logged_pct = -2, logged_offset = -1;
+    static bool logged_full = false;
+    static uint32_t pct_logged_ms = 0;
+    if (battery_pct() != logged_pct || full != logged_full || !pct_logged_ms || millis() - pct_logged_ms >= 600000) {
+      logged_pct = battery_pct();
+      logged_full = full;
+      pct_logged_ms = millis();
+      Serial.printf("[battery] %d mV (now %d, raw %d), %d%% (voltage %d%%), %s%s\n", battery_mv(), mv, raw_mv,
+                    battery_pct(), charging ? battery_mv_to_pct(battery_mv()) : battery_discharge_pct(battery_mv()),
+                    linked ? "USB power" : charging ? "charger" : "on battery", full ? ", full" : "");
+    }
+    if (charging && level.charge_offset_mv() != logged_offset) {
+      logged_offset = level.charge_offset_mv();
+      Serial.printf("[battery] charge offset %d mV\n", logged_offset);
+    }
   }
+  // 배터리만으로 너무 낮으면 main.cpp 가 깊은 잠에 든다
+  static LowCutoff cutoff;
+  if (!empty && cutoff.sample(raw_mv, charging || usb_host_present(), millis())) {
+    empty = true;
+    Serial.printf("[battery] empty: raw %d mV below %d mV on battery\n", raw_mv, CUTOFF_MV);
+  }
+}
+
+bool battery_empty() {
+  return empty;
+}
+
+int battery_raw_mv() {
+  return raw_mv;
+}
+
+bool battery_check_at_boot(bool timer_wake) {
+  // 화면·무선을 켜기 전이라 부하가 없는 값이다. 세 번 다 낮아야 (한 번 튄 값에 속지 않게)
+  int highest = 0;
+  for (int i = 0; i < 3; i++) highest = max(highest, read_once_mv());
+  return battery_boot_too_low(highest, timer_wake);
 }
 
 int battery_mv() {

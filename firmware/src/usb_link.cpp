@@ -31,7 +31,8 @@ struct __attribute__((packed)) UsbEvent {
   uint16_t seq;
   uint32_t epoch;    // 기기 시계 (모르면 0)
   uint32_t up_s;     // 켠 뒤 초
-  char why[28];
+  char why[27];
+  uint8_t again;      // 바로 앞과 같은 이유가 더 일어난 횟수 (옛 기록은 why[27] 자리라 늘 0)
   uint16_t rx_age_s;  // PC 가 마지막으로 보낸 뒤 (보낸 적 없으면 65535)
   uint16_t room;      // 보내기 버퍼 빈자리
   uint16_t min_room;  // 1분 동안 가장 적었던 빈자리
@@ -47,8 +48,16 @@ static Preferences usb_prefs;
 static uint16_t clamp16(uint32_t v) { return v > 65535 ? 65535 : v; }
 
 static void log_event(const char *why) {
-  if (usb_log_n == USB_LOG_MAX) memmove(usb_log, usb_log + 1, sizeof(UsbEvent) * --usb_log_n);
-  UsbEvent &e = usb_log[usb_log_n++];
+  // 바로 앞 칸과 이유가 같으면 새 칸 대신 그 칸을 최근 것으로 고치고 횟수만 올린다 (재부팅이 되풀이되면 32칸이 금방 밀렸다).
+  // 번호도 새로 받아 PC 에 다시 보낸다 (x 횟수)
+  bool same = usb_log_n && strncmp(usb_log[usb_log_n - 1].why, why, sizeof(usb_log[0].why) - 1) == 0;
+  if (!same && usb_log_n == USB_LOG_MAX) memmove(usb_log, usb_log + 1, sizeof(UsbEvent) * --usb_log_n);
+  UsbEvent &e = same ? usb_log[usb_log_n - 1] : usb_log[usb_log_n++];
+  if (same) {
+    if (e.again < 255) e.again++;
+  } else {
+    e.again = 0;
+  }
   time_t now = time(nullptr);
   e.seq = ++usb_log_seq;
   e.epoch = now > 1700000000 ? (uint32_t)now : 0;
@@ -79,6 +88,7 @@ static bool send_line(const char *fmt, ...) {
 
 static void print_events() {
   static const char *const links[] = {"none", "usb", "ble", "wifi", "cloud"};
+  uint16_t was = usb_log_printed;
   for (int i = 0; i < usb_log_n; i++) {
     const UsbEvent &e = usb_log[i];
     if ((int16_t)(e.seq - usb_log_printed) <= 0) continue;
@@ -89,13 +99,17 @@ static void print_events() {
       localtime_r(&t, &tm);
       strftime(when, sizeof(when), "%m-%d %H:%M:%S", &tm);
     }
-    if (!send_line("[usb-log] #%u %s up %lus: %s | rx age %us, room %u (min %u), short writes %u, sof flips %u, "
+    char times[8] = "";
+    if (e.again) snprintf(times, sizeof(times), " x%u", e.again + 1);
+    if (!send_line("[usb-log] #%u %s up %lus: %s%s | rx age %us, room %u (min %u), short writes %u, sof flips %u, "
                    "plugged %u, link %s, mirror %u, heap %uKB\n",
-                   e.seq, when, (unsigned long)e.up_s, e.why, e.rx_age_s, e.room, e.min_room, e.short_writes,
+                   e.seq, when, (unsigned long)e.up_s, e.why, times, e.rx_age_s, e.room, e.min_room, e.short_writes,
                    e.sof_flips, e.plugged, e.link < 5 ? links[e.link] : "?", e.mirror, e.heap_kb4 * 4))
-      return;
+      break;
     usb_log_printed = e.seq;
   }
+  // 보낸 번호를 남겨 다시 켜도 그 뒤 것만 보낸다 (전에는 켤 때마다 32칸을 처음부터 다시 보냈다)
+  if (usb_log_printed != was) usb_prefs.putUShort("printed", usb_log_printed);
 }
 
 void usb_link_init() {
@@ -107,7 +121,8 @@ void usb_link_init() {
   usb_prefs.begin("usb-log");
   usb_log_n = usb_prefs.getBytes("events", usb_log, sizeof(usb_log)) / sizeof(UsbEvent);
   if (usb_log_n) usb_log_seq = usb_log[usb_log_n - 1].seq;
-  usb_log_printed = usb_log_n ? usb_log[0].seq - 1 : 0;  // 지난 부팅의 것도 모두 보낸다
+  // 지난 부팅의 것 중 아직 보내지 않은 것만 보낸다
+  usb_log_printed = usb_prefs.getUShort("printed", usb_log_n ? usb_log[0].seq - 1 : 0);
   // 리셋 이유: 11 = USB (PC 쪽 리셋), 1 = 전원, 3 = 소프트웨어, 4·5·6·7 = 크래시·감시
   char why[28];
   snprintf(why, sizeof(why), "boot, reset reason %d", (int)esp_reset_reason());
@@ -188,15 +203,27 @@ void usb_link_loop() {
   if (plugged != was_plugged) ++sof_flips;
   was_plugged = plugged;
   if (room > 0 && room < min_room) min_room = room;
-  // 1분마다 USB 상태를 남긴다. 멈추기 직전에 무엇이 달라지는지 도우미 기록에서 보려고
-  static uint32_t stat_ms = 0;
+  // 1분마다 USB 상태를 본다. 멈추기 직전에 무엇이 달라지는지 도우미 기록에서 보려고.
+  // 정상일 때는 10분마다만 남기고, PC 가 한 바퀴(30초) 넘게 안 보냈거나 보내기 빈자리가 반 넘게 찼거나 잘려 보낸 묶음·USB 신호 끊김이 늘면 바로 남긴다
+  static uint32_t stat_ms = 0, stat_logged_ms = 0, logged_short = 0, logged_flips = 0;
   if (millis() - stat_ms >= 60000) {
     stat_ms = millis();
-    Serial.printf("[usb-stat] rx %lu B, rx age %lus, room %d/%d (min %d), short writes %lu, sof flips %lu, plugged %d, "
-                  "armed %d, link %d, mirror %d\n",
-                  (unsigned long)rx_bytes, rx_ms ? (unsigned long)((millis() - rx_ms) / 1000) : 0UL, room, most_free,
-                  min_room == INT32_MAX ? -1 : min_room, (unsigned long)short_writes, (unsigned long)sof_flips, plugged,
-                  armed, (int)link_active(), mirror_active());
+    bool odd = !rx_ms || millis() - rx_ms > 35000 || room < most_free / 2 ||
+               short_writes != logged_short || sof_flips != logged_flips;
+    if (odd || !stat_logged_ms || millis() - stat_logged_ms >= 600000) {
+      stat_logged_ms = millis();
+      logged_short = short_writes;
+      logged_flips = sof_flips;
+      Serial.printf("[usb-stat] rx %lu B, rx age %lus, room %d/%d (min %d), short writes %lu, sof flips %lu, plugged %d, "
+                    "armed %d, link %d, mirror %d\n",
+                    (unsigned long)rx_bytes, rx_ms ? (unsigned long)((millis() - rx_ms) / 1000) : 0UL, room, most_free,
+                    min_room == INT32_MAX ? -1 : min_room, (unsigned long)short_writes, (unsigned long)sof_flips, plugged,
+                    armed, (int)link_active(), mirror_active());
+    } else {
+      // 도우미는 150초 동안 한 바이트도 못 받으면 펌웨어가 멈춘 것으로 보고 기기를 다시 켠다 (옛 도우미도 같다).
+      // 1분마다 오던 기록 줄을 줄였으므로 빈 줄 하나로 살아 있음을 알린다 (도우미는 빈 줄을 기록하지 않는다)
+      Serial.write('\n');
+    }
     min_room = INT32_MAX;
   }
   // PC 가 10초 동안 계속 보내면 (포트를 열고 읽는 중) 쌓인 USB 사건을 보낸다

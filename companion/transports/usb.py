@@ -46,13 +46,13 @@ def _closing(why: str) -> None:
 
 
 def _note() -> str:
-    """기기 [usb-log] 한 칸(27자)에 들어가는 요약: pc <닫은 이유> x<연 횟수> <도우미 버전>"""
+    """기기 [usb-log] 한 칸(26자)에 들어가는 요약: pc <닫은 이유> x<연 횟수> <도우미 버전>"""
     try:
         import version  # companion/version.py (main.py 가 companion 폴더를 경로에 둔다)
         ver = version.version()[:7]
     except Exception:
         ver = "?"
-    return f"pc {_close_why[:10]} x{min(_opens, 999)} {ver}"[:27]
+    return f"pc {_close_why[:10]} x{min(_opens, 999)} {ver}"[:26]
 
 
 def flashing() -> bool:
@@ -113,6 +113,7 @@ class UsbTransport:
         self.rx_bytes = self.tx_bytes = 0
         self.last_tx = 0.0
         self._stat_at = self._stat_rx = self._stat_tx = 0
+        self._stat_logged = 0.0
 
     def diag(self) -> str:
         """멈췄을 때 어느 쪽이 먼저 멈췄는지 보려는 한 줄."""
@@ -167,7 +168,8 @@ class UsbTransport:
             return False
         global _close_why, _opens
         _opens += 1
-        self.note, _close_why = _note(), "closed"
+        # 도우미를 켠 뒤 처음 연 것(pc start)은 정상이라 기기 [usb-log] 에 남기지 않는다 (32칸이 그것으로 밀렸다)
+        self.note, _close_why = ("" if _close_why == "start" else _note()), "closed"
         self.ser = ser
         self.opened_at = self.last_rx = time.time()
         self.rx_bytes = self.tx_bytes = 0
@@ -212,8 +214,12 @@ class UsbTransport:
             self._reset_device()
             return False
         if time.time() - self._stat_at >= 60:
-            # 1분마다 양쪽으로 얼마나 오갔는지. 기기의 [usb-stat] 과 함께 보면 어느 방향이 먼저 멈췄는지 보인다
-            print(f"[USB-diag] 1분: rx {self.rx_bytes - self._stat_rx} B, tx {self.tx_bytes - self._stat_tx} B | {self.diag()}")
+            # 1분마다 양쪽으로 얼마나 오갔는지. 기기의 [usb-stat] 과 함께 보면 어느 방향이 먼저 멈췄는지 보인다.
+            # 한쪽이 1분 동안 0 일 때와 10분마다만 남긴다 (정상일 때 기록이 너무 많았다). 기기는 1분마다 적어도 빈 줄 하나를 보낸다
+            rx, tx = self.rx_bytes - self._stat_rx, self.tx_bytes - self._stat_tx
+            if not rx or not tx or time.time() - self._stat_logged >= 600:
+                self._stat_logged = time.time()
+                print(f"[USB-diag] 1분: rx {rx} B, tx {tx} B | {self.diag()}")
             self._stat_at, self._stat_rx, self._stat_tx = time.time(), self.rx_bytes, self.tx_bytes
         if self.port_name or any(p.device == self.ser.port for p in list_ports.comports()):
             return True

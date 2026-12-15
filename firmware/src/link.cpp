@@ -505,8 +505,15 @@ static void apply_owner_state(JsonObjectConst doc, Link from) {
     alerts_check(services);
     shown.clear();
     serializeJson(services, shown);
-    Serial.printf("[link] usage via %s: %u services (%s)\n", link_tag(from), (unsigned)services.size(),
-                  doc["host"] | "?");
+    // 30초마다 오므로 연결·PC·서비스 수가 바뀔 때와 10분마다만 남긴다
+    static String last_usage;
+    static uint32_t usage_logged_ms = 0;
+    String what = String(link_tag(from)) + ": " + (unsigned)services.size() + " services (" + (doc["host"] | "?") + ")";
+    if (what != last_usage || millis() - usage_logged_ms >= 600000) {
+      last_usage = what;
+      usage_logged_ms = millis();
+      Serial.printf("[link] usage via %s\n", what.c_str());
+    }
     // 클라우드 값에는 도우미 정보가 없다. 넘기면 옛 도우미로 보고 "PC 도우미가 오래되었습니다" 를 띄운다
     if (from != LINK_CLOUD) note_helper(doc);
   }

@@ -133,8 +133,9 @@ static bool pin_stuck_low(int pin) {
 }
 
 // 2026-11-08: 예전 SCK 핀 GPIO18 이 배터리 연결·USB 분리 같은 전원 변화 뒤 GND 에 붙어(HIGH 를 내보내도 0V)
-// 마이크가 멈췄다. SCK 를 GPIO12 로 옮기고, 아무것도 달리지 않은 GPIO18 과 새 SCK 를 쉬는 동안 1초마다 본다.
+// 마이크가 멈췄다. SCK 를 GPIO12 로 옮기고, 새 SCK 를 쉬는 동안 1초마다 본다.
 // 바뀔 때마다 그때의 USB·전원 상태와 함께 남긴다 (USB 가 빠져 있던 동안의 변화는 다시 붙으면 알린다).
+// 아무것도 달리지 않은 GPIO18 도 보았는데, 뜬 핀이라 1초마다 stuck/free 가 번갈아 찍혀 로그의 56% 를 차지해 뺐다 (2026-12-16)
 struct PinWatch {
   int pin;
   const char *name;
@@ -143,8 +144,7 @@ struct PinWatch {
   bool usb, power;
   bool unsent;
 };
-static PinWatch watched[] = {{MIC_SCK, "sck", false, 0, false, false, false},
-                             {MIC_OLD_SCK, "gpio18", false, 0, false, false, false}};
+static PinWatch watched[] = {{MIC_SCK, "sck", false, 0, false, false, false}};
 
 static void watch_pins() {
   static uint32_t checked = 0;
