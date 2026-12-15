@@ -174,9 +174,8 @@ bool settings_link_allowed(int link) {
   return true;
 }
 
-// 블루투스·Wi-Fi 는 끄면 무선도 실제로 끈다 (다른 기기가 찾거나 붙지 못하게)
+// 블루투스·Wi-Fi 는 끄면 무선도 실제로 끈다 (다른 기기가 찾거나 붙지 못하게). 블루투스는 USB 도 보므로 ble_link_loop 가 맞춘다
 static void apply_links() {
-  ble_link_set_enabled(settings_link_allowed(LINK_BLE));
   net_set_enabled(settings_link_allowed(LINK_WIFI) || settings_link_allowed(LINK_CLOUD));
 }
 
@@ -1052,7 +1051,7 @@ static const char *wifi_text() {
 
 static const char *ble_text() {
   static char buf[24];
-  if (!ble_link_enabled()) return "끔";
+  if (!ble_link_enabled()) return settings_link_allowed(LINK_BLE) ? "USB 연결 중 쉼" : "끔";
   int n = ble_peer_count();
   if (n == 0) return "PC 기다리는 중";
   snprintf(buf, sizeof(buf), "PC %d대 연결", n);
@@ -1095,7 +1094,7 @@ static void refresh_list() {
   char ble_short[16];
   int peers = ble_peer_count();
   if (!ble_link_enabled()) {
-    strlcpy(ble_short, "끔", sizeof(ble_short));
+    strlcpy(ble_short, settings_link_allowed(LINK_BLE) ? "USB 중 쉼" : "끔", sizeof(ble_short));
   } else if (peers == 0) {
     strlcpy(ble_short, "대기 중", sizeof(ble_short));
   } else {

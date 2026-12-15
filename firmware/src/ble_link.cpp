@@ -13,6 +13,7 @@
 #include "net.h"
 #include "settings.h"
 #include "ui.h"
+#include "usb_link.h"
 
 #define NUS_SERVICE "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 #define NUS_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"  // PC -> 기기
@@ -342,6 +343,9 @@ uint64_t ble_primary_cookie() {
 }
 
 void ble_link_loop() {
+  // USB 로 PC 에 꽂혀 있으면(PC 가 USB 를 열거해 SOF 를 보내는 동안) 블루투스를 쉰다. 다른 PC 가 블루투스로 붙어
+  // 기기를 가져가지 못하게. 도우미가 없는 PC 에 꽂아도 막도록 도우미 데이터가 아니라 USB 신호로 본다. 충전기는 해당 없음.
+  ble_link_set_enabled(settings_link_allowed(LINK_BLE) && !usb_host_present());
   // 인증하지 않고 자리만 차지하는 연결은 끊는다 (자리가 3개뿐이라 근처의 누가 다 채우면 내 PC 가 못 붙는다)
   for (int i = 0; i < BLE_MAX_PEERS; i++) {
     portENTER_CRITICAL(&peers_mux);
@@ -389,13 +393,8 @@ void ble_link_init() {
   adv->addServiceUUID(NUS_SERVICE);
   adv->setName(BLE_NAME);
   adv->enableScanResponse(true);
-  if (settings_link_allowed(LINK_BLE)) {
-    adv->start();
-    Serial.println("[ble] advertising as " BLE_NAME);
-  } else {
-    enabled = false;
-    Serial.println("[ble] off in settings");
-  }
+  // 광고는 ble_link_loop 가 설정과 USB 를 보고 켠다
+  enabled = false;
 }
 
 void ble_send_audio(uint32_t seq, const int16_t *pcm, size_t samples) {
@@ -497,11 +496,11 @@ void ble_link_set_enabled(bool on) {
   enabled = on;
   if (on) {
     NimBLEDevice::startAdvertising();
-    Serial.println("[ble] on");
+    Serial.println("[ble] on, advertising as " BLE_NAME);
   } else {
     NimBLEDevice::stopAdvertising();
     for (uint16_t handle : server->getPeerDevices()) server->disconnect(handle);
-    Serial.println("[ble] off");
+    Serial.printf("[ble] off (%s)\n", settings_link_allowed(LINK_BLE) ? "USB host present" : "settings");
   }
 }
 
