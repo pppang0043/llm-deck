@@ -135,3 +135,15 @@ int BatteryLevel::update(int mv, bool charging, bool full, uint32_t now) {
   }
   return shown_;
 }
+
+bool LowCutoff::sample(int raw_mv, bool external, uint32_t now_ms) {
+  if (external || raw_mv < NO_BATTERY_MV || raw_mv >= CUTOFF_MV || now_ms < CUTOFF_AFTER_BOOT_MS) {
+    low_ = 0;
+    return false;
+  }
+  return ++low_ >= CUTOFF_READS;
+}
+
+bool battery_boot_too_low(int raw_mv, bool timer_wake) {
+  return raw_mv >= NO_BATTERY_MV && raw_mv < (timer_wake ? CUTOFF_RESUME_MV : CUTOFF_MV);
+}

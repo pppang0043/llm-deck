@@ -790,7 +790,7 @@ final class MirrorWindow: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
 // ---- 도우미 (파이썬) ----
 
-// 기록 파일이 이보다 커지면 도우미를 띄울 때 companion.log.1 로 넘기고 새로 쓴다 (하나만 남긴다)
+// 기록 파일이 이보다 커지면 도우미를 띄울 때 companion.log.1 로 넘기고 새로 쓴다 (Windows 처럼 .1~.3 세 개를 남긴다, .1 이 가장 최근)
 let LOG_LIMIT = 2_000_000
 
 // 앱의 출력(launchd 가 StandardOutPath 로 기록 파일에 이어 둔다)을 새 파일로 바꾼다. 도우미는 이것을 물려받는다.
@@ -800,6 +800,7 @@ func rotateLog() {
   guard fstat(1, &out) == 0, stat(LOG.path, &file) == 0, out.st_ino == file.st_ino, out.st_dev == file.st_dev,
         file.st_size > LOG_LIMIT else { return }
   let old = LOG.path + ".1"
+  for i in [2, 1] { rename(LOG.path + ".\(i)", LOG.path + ".\(i + 1)") }  // 없으면 그냥 실패한다
   guard rename(LOG.path, old) == 0 else { return }
   let fd = open(LOG.path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
   guard fd >= 0 else { return }

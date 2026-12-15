@@ -97,8 +97,17 @@ def combine(a: dict | None, b: dict | None) -> dict | None:
     return {**a, **b, "as_of": as_of, "windows": windows}
 
 
+def _same_windows(a: list, b: list) -> bool:
+    """초기화 시각은 RESET_SLACK 안쪽이면 같다고 본다. 쓰지 않은 Codex 5시간 구간(0%)은 읽을 때마다 초기화 시각이
+    "지금 + 5시간" 으로 밀려, 그것만으로 2분마다 올렸다 (2026-12-15 밤새 시간당 26번)"""
+    return len(a) == len(b) and all(
+        x[0] == y[0] and x[1] == y[1] and abs((x[2] or 0) - (y[2] or 0)) < RESET_SLACK for x, y in zip(a, b))
+
+
 def _worth_pushing(new: dict, old: dict | None) -> bool:
-    if not old or {**new, "as_of": 0} != {**old, "as_of": 0}:
+    if not old or {**new, "as_of": 0, "windows": 0} != {**old, "as_of": 0, "windows": 0}:
+        return True
+    if not _same_windows(new.get("windows") or [], old.get("windows") or []):
         return True
     return new.get("as_of", 0) - old.get("as_of", 0) >= PUSH_INTERVAL
 

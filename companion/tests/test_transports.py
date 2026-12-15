@@ -286,7 +286,7 @@ def test_usb_note_tells_device_why_it_reopened(monkeypatch):
     usb._closing("write-fail")
     usb._closing("read-end")
     note = usb._note()
-    assert note.startswith("pc write-fail x12 ") and len(note) <= 27
+    assert note.startswith("pc write-fail x12 ") and len(note) <= 26
 
     written = []
 

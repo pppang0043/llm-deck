@@ -61,5 +61,24 @@ int main() {
     assert(measured.charge_offset_mv() == 10);
     assert(kept.charge_offset_mv() == 100);
   }
+  {
+    // 저전압 차단: 배터리만으로 3.30V 아래가 3번 연달아일 때만. 외부 전원·켠 직후 30초·배터리 없음은 하지 않는다
+    LowCutoff cut;
+    assert(!cut.sample(3250, false, 40000) && !cut.sample(3250, false, 43000));
+    assert(cut.sample(3250, false, 46000));
+    LowCutoff blip;  // 한 번 튄 값은 처음부터 다시 센다
+    assert(!blip.sample(3250, false, 40000) && !blip.sample(3250, false, 43000) && !blip.sample(3310, false, 46000));
+    assert(!blip.sample(3250, false, 49000) && !blip.sample(3250, false, 52000) && blip.sample(3250, false, 55000));
+    LowCutoff powered, early, none;
+    for (uint32_t t = 40000; t < 60000; t += 3000) {
+      assert(!powered.sample(3000, true, t));
+      assert(!none.sample(100, false, t));
+    }
+    for (uint32_t t = 0; t < CUTOFF_AFTER_BOOT_MS; t += 3000) assert(!early.sample(3000, false, t));
+    // 켤 때: 3.30V 아래면 다시 잔다. 타이머로 깼으면 3.45V 까지 기다린다 (쉬며 조금 돌아온 값으로 켜지 않게)
+    assert(battery_boot_too_low(3299, false) && !battery_boot_too_low(3300, false));
+    assert(battery_boot_too_low(3400, true) && !battery_boot_too_low(3450, true));
+    assert(!battery_boot_too_low(1000, false) && !battery_boot_too_low(1000, true));  // 배터리 없이 USB 전원
+  }
   return 0;
 }

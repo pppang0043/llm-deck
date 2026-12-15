@@ -71,6 +71,10 @@ from transports.commands import CommandTransport, CommandError
 INTERVAL = 30
 # 블루투스로 붙어 있을 때 Wi-Fi 를 다시 찾아보는 간격 (초)
 WIFI_RETRY = 300
+# 기기를 이만큼 못 찾으면 블루투스·Wi-Fi 는 RADIO_RETRY 마다만 찾는다 (USB 포트는 계속 몇 초마다 본다).
+# 기기가 없을 때 35초마다 블루투스 검색 + Wi-Fi 를 되풀이해 40시간 동안 4,100줄을 남겼다 (2026-12-14). 기록도 이 간격으로 요약한다
+MISSING_QUIET_AFTER = 600
+RADIO_RETRY = 180
 INSTANCE_PORT = 4012  # 도우미가 하나만 돌게 하려고 잡는 PC 안쪽 포트
 RECORD_SECONDS = 10
 # 기기와 주고받는 바퀴가 이만큼 돌아오지 않으면 멈춘 것으로 보고 도우미를 다시 띄운다.
@@ -381,14 +385,15 @@ def usb_retry_wait() -> int:
     return 2 if _usb_stuck < 3 else min(USB_STUCK_WAIT << (_usb_stuck - 3), 120)
 
 
-def connect(names: list[str], cfg: dict, on_audio, on_event, on_photo, on_video):
+def connect(names: list[str], cfg: dict, on_audio, on_event, on_photo, on_video, report: bool = True):
     for name in names:
         transport = TRANSPORTS[name](cfg.get("device", {}), on_audio, on_event, on_photo, on_video)
         if transport.open():
             print(f"[device] {transport.name} 로 연결했습니다.")
             return CommandTransport(transport)
         transport.close()
-    print(f"[device] 기기를 찾지 못했습니다 ({', '.join(names)}). 다시 시도합니다.")
+    if report:
+        print(f"[device] 기기를 찾지 못했습니다 ({', '.join(names)}). 다시 시도합니다.")
     return None
 
 
@@ -622,6 +627,7 @@ class DeviceLoop:
         self.sent_mic = True
         self.sent_mic_status = None
         self.wifi_tried = time.time()
+        self.missing_since = self.missing_logged = self.radio_tried = self.limits_at = 0.0
         self.collector = Collector(cfg)
         self.watchdog = Watchdog()
 
@@ -650,9 +656,24 @@ class DeviceLoop:
         # 끊긴 연결로 받던 녹화가 있으면 받은 데까지 재생되는 파일로 마무리한다
         self.movies.finish()
         self.view.link_lost()
-        self.transport = connect(self.names, self.cfg, *self._handlers())
+        now = time.time()
+        names = self.names
+        if self.missing_since and now - self.missing_since > MISSING_QUIET_AFTER and now - self.radio_tried < RADIO_RETRY:
+            names = [n for n in names if n == "usb"]
+        if any(n != "usb" for n in names):
+            self.radio_tried = now
+        self.transport = connect(names, self.cfg, *self._handlers(), report=False) if names else None
         if not self.transport:
+            # 처음 못 찾았을 때와 10분마다 한 줄씩만
+            if not self.missing_since:
+                self.missing_since = self.missing_logged = now
+                print(f"[device] 기기를 찾지 못했습니다 ({', '.join(self.names)}). 다시 시도합니다.")
+            elif now - self.missing_logged >= MISSING_QUIET_AFTER:
+                self.missing_logged = now
+                print(f"[device] {(now - self.missing_since) / 60:.0f}분째 기기를 찾지 못했습니다. USB 는 계속, "
+                      f"블루투스·Wi-Fi 는 {RADIO_RETRY // 60}분마다 찾습니다.")
             return
+        self.missing_since = 0.0
         self.sessions.resend()  # 새로 연결한 기기에도 세션 목록을 보낸다
         self.peer.reset()
         if getattr(self.transport, "confirmed", True):
@@ -697,7 +718,8 @@ class DeviceLoop:
             message.update(_one_shot_fields(self.args))
         if self._send(message):
             usb_health(self.transport, True)
-            print(f"[device] {message['updated']} 사용량 전송 ({len(message['services'])}개 서비스)")
+            if self.first:  # 30초마다라 연결 뒤 첫 전송만 남긴다 (실패는 _send 가 남긴다)
+                print(f"[device] {message['updated']} 사용량 전송 ({len(message['services'])}개 서비스)")
             self.first = False
             self.peer.sent()
 
@@ -838,8 +860,11 @@ class DeviceLoop:
             if self._switch_to_faster_link():
                 return False
         else:
-            # 기기가 없어도 이 PC 의 한도 사용률은 계속 공유한다 (기기가 클라우드로 읽어 갈 수 있게)
-            self.collector.start(limits_only=True)
+            # 기기가 없어도 이 PC 의 한도 사용률은 계속 공유한다 (기기가 클라우드로 읽어 갈 수 있게).
+            # USB 만 볼 때는 몇 초마다 돌아오므로 INTERVAL 마다만
+            if time.time() - self.limits_at >= INTERVAL:
+                self.limits_at = time.time()
+                self.collector.start(limits_only=True)
         if self._finished():
             return True
         if self.transport:

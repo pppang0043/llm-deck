@@ -176,16 +176,24 @@ static void follow_tilt() {
 #define CPU_SAVE_MHZ 80
 #define DEEP_SLEEP_AFTER_MS (20 * 60 * 1000UL)
 
+// 저전압으로 잠든 뒤 이만큼마다 깨어 충전되는지 본다. VBUS 를 읽는 핀이 없어 USB·충전기를 꽂아도 스스로 켜지 못한다.
+// 깨면 setup() 맨 앞에서 전압만 재고 (약 0.1초, PC USB 가 있으면 1.5초까지) 아직 낮으면 다시 잔다
+#define EMPTY_RECHECK_US (30ULL * 60 * 1000000)
+
+// BOOT 버튼(GPIO0, 누르면 LOW)으로 깨운다. 잠자는 동안에도 끌어올려 둔다
+static void wake_on_boot_button() {
+  rtc_gpio_pullup_en((gpio_num_t)BTN_BOOT);
+  rtc_gpio_pulldown_dis((gpio_num_t)BTN_BOOT);
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)BTN_BOOT, 0);
+}
+
 // motion: 들어 올려 깨우기 설정을 따를지. 빠른 설정의 전원 버튼은 일부러 끈 것이라 BOOT 버튼으로만 깨운다
 static void deep_sleep(bool motion = true) {
   Serial.println(motion ? "[power] deep sleep (BOOT button wakes)" : "[power] off by user (BOOT button wakes)");
   Serial.flush();
   display_set_brightness(0);
   camera_stop();
-  // BOOT 버튼(GPIO0, 누르면 LOW)으로 깨운다. 잠자는 동안에도 끌어올려 둔다
-  rtc_gpio_pullup_en((gpio_num_t)BTN_BOOT);
-  rtc_gpio_pulldown_dis((gpio_num_t)BTN_BOOT);
-  esp_sleep_enable_ext0_wakeup((gpio_num_t)BTN_BOOT, 0);
+  wake_on_boot_button();
   // 들어 올려 깨우기: 센서가 움직임을 느끼면 INT1(GPIO3)을 HIGH 로 올린다 (센서가 직접 내보내므로 당김 저항은 쓰지 않는다)
   if (motion && settings_pickup_wake() && imu_wake_on_motion()) {
     esp_sleep_enable_ext1_wakeup(1ULL << IMU_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
@@ -204,6 +212,17 @@ static void cpu_save(bool save) {
     mhz = want;
     Serial.printf("[power] cpu %d MHz\n", mhz);
   }
+}
+
+// 배터리만으로 3.30V 아래 (battery_empty): "배터리 없음" 을 잠깐 보이고 잠든다. BOOT 버튼과 30분마다 타이머로 깬다
+static void power_off_empty() {
+  ui_toast("배터리 없음\n충전해 주세요", 3000);
+  display_set_brightness(max<uint8_t>(settings_brightness(), 30));
+  lv_refr_now(nullptr);
+  delay(2500);
+  esp_sleep_enable_timer_wakeup(EMPTY_RECHECK_US);
+  Serial.println("[power] battery empty: sleeping, checking for power every 30 min");
+  deep_sleep(false);
 }
 
 static StandbyState standby;
@@ -250,6 +269,8 @@ static void power_save() {
   cpu_save(manual ? standby.lower_cpu(busy, transferring, audio) : !powered && !busy && (level == 0 || saver));
   // 꺼지는 것은 배터리 절약과 따로 "자동 꺼짐" 설정을 따른다. 전원이 들어오면 화면만 쉬고 꺼지지 않는다
   if (!manual && settings_auto_off() && !powered && !busy && !transferring && idle > DEEP_SLEEP_AFTER_MS) deep_sleep();
+  // 배터리 보호는 자동 꺼짐 설정·사진 전송과 상관없이 한다
+  if (battery_empty()) power_off_empty();
   if (level == shown && saver == shown_saver) return;
   bool first = shown == 255;
   shown = level;
@@ -259,6 +280,20 @@ static void power_save() {
   display_set_sleeping(saver || level < settings_brightness());
   if (!first) Serial.printf("[power] screen %s%s\n", level == 0 ? "off" : level < settings_brightness() ? "dim" : "on",
                             saver ? " (saver)" : "");
+}
+
+// setup() 맨 앞: 화면·무선을 켜기 전에 배터리가 너무 낮으면 바로 다시 잔다 (켜는 전류로 전압 부족 재부팅을 되풀이했다).
+// PC USB 가 꽂혀 있으면 (USB 신호가 오면) 켠다. 충전기만 꽂혔으면 전압이 오른 뒤 다음 타이머에 켜진다
+static void sleep_if_battery_empty(bool timer_wake) {
+  if (!battery_check_at_boot(timer_wake)) return;
+  // 연결 감시는 처음에 "이어짐" 으로 시작해 USB 신호가 없으면 몇 ms 안에 바뀐다. PC 가 다시 알아보는 시간까지 기다린다
+  delay(20);
+  for (uint32_t start = millis(); millis() - start < 1500; delay(10)) {
+    if (Serial.isPlugged()) return;
+  }
+  esp_sleep_enable_timer_wakeup(EMPTY_RECHECK_US);
+  wake_on_boot_button();
+  esp_deep_sleep_start();
 }
 
 // 화면이 쉬는 동안 들어 올리면 터치처럼 깨운다 (BOOT 버튼과 같지만 마이크는 건드리지 않는다)
@@ -371,13 +406,18 @@ void setup() {
   // 512 바이트 이상의 malloc 은 PSRAM 에서 받는다 (기본 4KB). 내부 RAM 이 잘게 쪼개지는 것을 줄인다.
   // 내부 RAM 이 꼭 필요한 곳은 드라이버가 따로 지정해서 받으므로 영향이 없다.
   heap_caps_malloc_extmem_enable(512);
+  bool timer_wake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  if (timer_wake || esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0)
+    rtc_gpio_deinit((gpio_num_t)BTN_BOOT);  // 잠들 때 깨우기용(RTC)으로 바꾼 핀을 다시 보통 입력으로
+  sleep_if_battery_empty(timer_wake);
   bool after_drive = usb_drive_boot();
   usb_link_init();
   Serial.begin(115200);
   if (after_drive) usb_reconnect("leaving USB drive mode");  // PC 가 저장장치를 잊고 시리얼을 다시 알아보게
   if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0) {
     Serial.println("[power] woke from deep sleep (BOOT button)");
-    rtc_gpio_deinit((gpio_num_t)BTN_BOOT);  // 잠들 때 깨우기용(RTC)으로 바꾼 핀을 다시 보통 입력으로
+  } else if (timer_wake) {
+    Serial.println("[power] woke from battery-empty sleep: power is back");
   } else if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
     Serial.println("[power] woke from deep sleep (motion)");
     rtc_gpio_deinit((gpio_num_t)IMU_INT1);  // 센서는 imu_init() 이 처음 상태로 되돌린다

@@ -5,6 +5,29 @@
 // 충전이 끝난 배터리의 전압 (mV, 보정한 값). 자동 보정이 이 값에 맞춘다 (battery.cpp).
 #define FULL_REST_MV 4150
 
+// 이보다 낮으면 배터리가 꽂혀 있지 않은 것으로 본다 (보정 전 mV)
+#define NO_BATTERY_MV 2500
+
+// 저전압 차단 (보정 전 mV). 배터리만으로 쓸 때 충전 표의 0%(3300 mV) 아래로 내려가면 "배터리 없음" 을 보이고 깊은 잠에 든다.
+// 없을 때는 2.56V 까지 쓰다가 전압 부족·패닉 재부팅을 되풀이했다 (2026-12-15, 과방전).
+#define CUTOFF_MV 3300
+// 차단 뒤 충전 확인용 타이머로 깼을 때는 이만큼 넘어야 켠다. 쉬는 동안 전압이 조금 돌아오는 것으로
+// 켜졌다 다시 꺼지기를 되풀이하지 않게 한다 (충전 전류가 흐르면 바로 넘는다)
+#define CUTOFF_RESUME_MV 3450
+#define CUTOFF_READS 3               // 3초마다 잰 값(15초 가운데 값)이 연달아 이만큼 낮아야
+#define CUTOFF_AFTER_BOOT_MS 30000   // 켠 직후(무선·카메라를 켜며 전류가 튐)는 켤 때 검사(battery_boot_too_low)에 맡긴다
+
+class LowCutoff {
+ public:
+  // raw_mv: 보정 전 전압, external: 외부 전원(충전기·PC USB). 깊은 잠에 들어야 하면 true
+  bool sample(int raw_mv, bool external, uint32_t now_ms);
+
+ private:
+  int low_ = 0;
+};
+// 켤 때 (무선·화면을 켜기 전, 부하 없는 값) 켜지 말고 다시 잠들어야 하는지. timer_wake: 저전압으로 잠든 뒤 충전 확인으로 깸
+bool battery_boot_too_low(int raw_mv, bool timer_wake);
+
 // 리튬 배터리 전압(mV) → 남은 양(%). 충전 중에 쓴다 (충전 전류로 오른 만큼 뺀 전압)
 int battery_mv_to_pct(int mv);
 // 배터리로 쓸 때의 전압(mV) → 남은 양(%). 다 써서 꺼질 때까지 잰 기록으로 만든 표
