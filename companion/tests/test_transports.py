@@ -314,6 +314,8 @@ def test_first_open_sends_no_usb_note(monkeypatch, tmp_path):
     from transports import usb
 
     class Ser:
+        in_waiting = 0  # 읽기 스레드가 오류 없이 끝나게 (오류면 _closing("read-end") 가 시험과 경쟁한다)
+
         def __init__(self, *a, **k):
             self.port, self.is_open = None, False
 
