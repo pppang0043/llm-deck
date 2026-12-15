@@ -215,10 +215,9 @@ class UsbTransport:
             return False
         if time.time() - self._stat_at >= 60:
             # 1분마다 양쪽으로 얼마나 오갔는지. 기기의 [usb-stat] 과 함께 보면 어느 방향이 먼저 멈췄는지 보인다.
-            # 한쪽이 1분 동안 0 이거나 기기에서 5초 넘게 못 받았을 때와 10분마다만 남긴다 (정상일 때 기록이 너무 많았다)
+            # 한쪽이 1분 동안 0 일 때와 10분마다만 남긴다 (정상일 때 기록이 너무 많았다). 기기는 1분마다 적어도 빈 줄 하나를 보낸다
             rx, tx = self.rx_bytes - self._stat_rx, self.tx_bytes - self._stat_tx
-            odd = not rx or not tx or time.time() - self.last_rx > 5
-            if odd or time.time() - self._stat_logged >= 600:
+            if not rx or not tx or time.time() - self._stat_logged >= 600:
                 self._stat_logged = time.time()
                 print(f"[USB-diag] 1분: rx {rx} B, tx {tx} B | {self.diag()}")
             self._stat_at, self._stat_rx, self._stat_tx = time.time(), self.rx_bytes, self.tx_bytes

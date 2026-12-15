@@ -307,3 +307,31 @@ def test_usb_note_tells_device_why_it_reopened(monkeypatch):
     t.send({"x": 1})
     notes = [w for w in written if b"usb_note" in w]
     assert notes == [('{"usb_note": "%s"}\n' % note).encode()]
+
+
+def test_first_open_sends_no_usb_note(monkeypatch, tmp_path):
+    # 도우미를 켠 뒤 처음 연 것(pc start)은 정상이라 기기 [usb-log] 에 남기지 않는다. 다시 연 것만 이유와 함께 보낸다
+    from transports import usb
+
+    class Ser:
+        def __init__(self, *a, **k):
+            self.port, self.is_open = None, False
+
+        def open(self):
+            self.is_open = True
+
+        def read(self, n):
+            self.is_open = False
+            return b""
+
+    monkeypatch.setattr(usb.serial, "Serial", Ser)
+    monkeypatch.setattr(usb, "find_port", lambda fixed="": ("COM3", "AA"))
+    monkeypatch.setattr(usb, "FLASHING_FILE", tmp_path / "none")
+    monkeypatch.setattr(usb, "KNOWN_FILE", tmp_path / "usb_serial")
+    monkeypatch.setattr(usb, "_close_why", "start")
+    monkeypatch.setattr(usb, "_opens", 0)
+    first = usb.UsbTransport({}, lambda seq, pcm: None)
+    assert first.open() and first.note == ""
+    usb._closing("write-fail")
+    again = usb.UsbTransport({}, lambda seq, pcm: None)
+    assert again.open() and again.note.startswith("pc write-fail x2 ")
