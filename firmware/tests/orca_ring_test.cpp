@@ -2,17 +2,22 @@
 #include <assert.h>
 
 int main() {
-  int was[] = {3, 5};
-  // 새 번호만 새 결정이다. 이미 알린 결정은 목록을 다시 받아도 다시 울리지 않는다
-  assert(orca_decision_new(was, 2, true, 2, 3, 7));
-  assert(!orca_decision_new(was, 2, true, 2, 2, 5));
-  assert(!orca_decision_new(was, 2, true, 2, 1, 3));
-  // 지난 목록이 비었으면 (결정 0건) 처음 올라온 결정은 새것
-  assert(orca_decision_new(nullptr, 0, true, 0, 1, 1));
-  // 옛 도우미(번호 없음): 결정 수가 늘 때만
-  assert(orca_decision_new(nullptr, 0, false, 1, 2, 0));
-  assert(!orca_decision_new(nullptr, 0, false, 2, 2, 0));
-  assert(!orca_decision_new(nullptr, 0, false, 2, 1, 0));
+  using A = OrcaAlert;
+  int told[ORCA_TOLD], n = 0;
+  // 알린 기록이 없는 첫 설치: 지금 목록은 기준으로만 (알림함에는 조용히)
+  assert(orca_decision_alert(told, &n, false, false, 160) == A::Quiet && n == 1);
+  // 재부팅 (기록만 남음): 그 사이 온 161 은 켠 뒤 첫 목록이어도 울리고, 알린 160 은 알림함에 조용히 다시
+  assert(orca_decision_alert(told, &n, true, false, 160) == A::Quiet);
+  assert(orca_decision_alert(told, &n, true, false, 161) == A::Ring && n == 2);
+  // 지난 목록에 있던 결정은 그대로 (이미 알림함에 있다)
+  assert(orca_decision_alert(told, &n, true, true, 161) == A::None);
+  // ok:false 뒤나 새로 나온 봇 줄의 새 결정도 울린다. 한 번 알린 결정은 사라졌다 다시 보여도 울리지 않는다
+  assert(orca_decision_alert(told, &n, true, false, 162) == A::Ring);
+  assert(orca_decision_alert(told, &n, true, false, 162) == A::Quiet);
+  // 기록은 ORCA_TOLD 개까지, 오래된 것부터 버린다
+  for (int i = 0; i < ORCA_TOLD; i++) assert(orca_tell(told, &n, 1000 + i));
+  assert(n == ORCA_TOLD && told[0] == 1000 && told[ORCA_TOLD - 1] == 1000 + ORCA_TOLD - 1);
+  assert(orca_tell(told, &n, 160));  // 밀려난 번호는 다시 새것
   // PC 연결이 60초 넘게 끊기면 한 번만 지운다. 잠깐 끊긴 것(USB->Wi-Fi 바꿈)은 지우지 않는다
   uint32_t lost = 0;
   bool done = false;

@@ -1093,3 +1093,18 @@ def test_answer_refused_when_s31_answered(o, monkeypatch):
     third = orca.Orca({"enabled": False})
     third._run = run2
     assert third._read()["list"][0]["n"] == 0
+
+
+def test_new_question_logged_even_if_count_same(o, capsys):
+    # 2026-12-19: 결정 수만 기록하면 답한 직후 같은 수로 온 새 질문이 기록에 없어 ORCA needs-you 와 맞춰 볼 수 없었다
+    listed = {"items": [needs_you(2, "e10")]}
+    o._run = lambda *a, **k: listed
+    bot = {"id": "b" * 8, "name": "B"}
+    o._read_items(bot, None, None)
+    assert capsys.readouterr().out == ""  # 처음 읽은 것은 기준
+    old = bot["items"]
+    listed["items"] = [needs_you(2, "e11")]
+    o._read_items(bot, old, 1)
+    assert "B 결정 1 → 1 (새 질문 #2)" in capsys.readouterr().out
+    o._read_items(bot, bot["items"], 1)
+    assert capsys.readouterr().out == ""  # 같은 질문은 다시 남기지 않는다
