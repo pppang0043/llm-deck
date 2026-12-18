@@ -1,5 +1,7 @@
 #include "orcabot.h"
 
+#include <Preferences.h>
+
 #include "askpanel.h"
 #include "link.h"
 #include "alerts.h"
@@ -65,7 +67,9 @@ struct Chat {
 // 내부 RAM 을 아끼려고 PSRAM 에 둔다 (orcabot_build)
 static Bot *bots, *seen;
 static int bot_n, seen_n;
-static bool seen_ok;  // seen 이 비교 기준이다. false 면 다음 목록의 결정은 조용히 알림함에만 넣는다 (켠 뒤 첫 목록, PC 연결이 끊겨 지운 뒤)
+static bool seen_ok;  // seen 이 지난 목록이다 (알림함에 이미 있는 결정). 켠 뒤와 PC 연결이 끊겨 지운 뒤에는 false
+static int *told, told_n;  // 알린 결정 번호 (ORCA_TOLD 개, PSRAM). NVS deck/told 에 남겨 재부팅해도 다시 울리지 않는다
+static bool told_known;    // 알린 기록이 있다. 거짓이면(이 펌웨어를 처음 올림) 받은 첫 목록을 기준으로만 쓴다
 static uint32_t pc_lost_at;
 static bool pc_lost_done;
 static Chat *chat, *chat_in;
@@ -643,7 +647,8 @@ static void redraw() {
 
 // 새 결정은 알림함(종)에 결정마다 하나씩 남기고, 누르거나 풀릴 때까지 남는 가운데 팝업과 알림음(S31 결정 대기와 같은 limit_warn)을 낸다.
 // 어디서든 풀리면 알림함·종 수·팝업·알림 기록에서 지운다 (S31 PR #19). 권한 요청 띠와 빠른 답은 쓰지 않는다.
-// 기준이 없는 결정(켠 뒤 첫 목록, 목록에 새로 나온 봇)은 소리·팝업 없이 알림함에만 넣는다. 목록을 못 읽었거나 잘렸으면 풀렸다고 보지 않는다
+// 알린 기록(told)에 없는 결정은 켠 뒤 첫 목록, 다시 연결된 뒤, 새로 나온 봇 줄이어도 알린다. 이미 알린 결정이 알림함에 없으면
+// (켠 뒤, 끊겨 지운 뒤) 소리·팝업 없이 다시 넣는다. 목록을 못 읽었거나 잘렸으면 풀렸다고 보지 않는다
 static void tag_of(char *out, size_t size, const char *id, int n) {
   if (n >= 0) snprintf(out, size, "%s#%d;", id, n);
   else snprintf(out, size, "%s#", id);  // 그 봇의 결정 알림 모두
@@ -663,7 +668,7 @@ static void notify_decision(const Bot &b, int n, bool quiet) {
 }
 
 // PC 연결이 1분 넘게 끊겼다: 그동안 Orca 에서 답한 결정은 전해지지 않으므로 봇 결정 알림(알림함·종 수·알림 기록·팝업)과
-// 봇 줄의 "결정 N", 결정 창을 지운다. 본 결정 기준도 비워 다시 받은 첫 목록의 결정은 조용히 알림함에 다시 넣는다 (다시 울리지 않는다)
+// 봇 줄의 "결정 N", 결정 창을 지운다. 다시 받은 첫 목록에서 알린 결정은 조용히 알림함에 다시 넣고, 그 사이 온 결정은 알린다
 static void forget_decisions() {
   quickpanel_resolve("bot_");  // 꼬리표 "bot_xxxxxxxx#번호;" 인 봇 결정 알림만. 다른 알림은 그대로
   for (int i = 0; i < bot_n; i++) {
@@ -684,33 +689,32 @@ static void check_decisions(bool ok, bool cut) {
   char tag[32];
   // ORCA 를 잠깐 못 읽은 목록은 기준(seen)을 지우지 않는다. 지우면 그동안 생긴 결정이 다음 목록의 기준으로 묻혀
   // 알림함·팝업·소리가 모두 빠졌다 (2026-12-19)
-  if (!ok) return;
-  bool ring = false;
+  if (!ok || !told) return;
+  bool ring = false, told_dirty = false;
   for (int i = 0; i < bot_n; i++) {
     Bot &b = bots[i];
     const Bot *was = nullptr;
     for (int j = 0; seen_ok && j < seen_n && !was; j++) {
       if (strcmp(seen[j].id, b.id) == 0) was = &seen[j];
     }
-    if (!was) {  // 기준이 없다: 켠 뒤 첫 목록(도우미·펌웨어를 다시 켠 사이 온 결정 포함), PC 연결이 끊겨 지운 뒤, 새로 나온 봇
-      for (int k = 0; b.has_d && k < b.dn; k++) notify_decision(b, b.d[k], true);
-      if (!b.has_d && b.need > 0) notify_decision(b, 0, true);
-      continue;
-    }
-    b.asked_at = was->asked_at;
+    b.asked_at = was ? was->asked_at : 0;
     bool fresh = false;  // 이번에 새 결정을 알렸다
     if (b.has_d) {
       for (int k = 0; k < b.dn; k++) {
-        if (!orca_decision_new(was->d, was->dn, was->has_d, was->need, b.need, b.d[k])) continue;
-        notify_decision(b, b.d[k], false);
-        fresh = true;
+        bool shown = was && was->has_d && orca_has_num(was->d, was->dn, b.d[k]);
+        OrcaAlert a = orca_decision_alert(told, &told_n, told_known, shown, b.d[k]);
+        if (a != OrcaAlert::None) notify_decision(b, b.d[k], a == OrcaAlert::Quiet);
+        fresh |= a == OrcaAlert::Ring;
+        told_dirty |= a == OrcaAlert::Ring;
       }
-      for (int k = 0; was->has_d && k < was->dn; k++) {
+      for (int k = 0; was && was->has_d && k < was->dn; k++) {
         if (has_num(b, was->d[k])) continue;
         tag_of(tag, sizeof(tag), b.id, was->d[k]);
         quickpanel_resolve(tag);
       }
-    } else if (b.need > was->need) {  // 번호를 모르는 옛 도우미: 결정 수가 늘 때만, 0 이 되면 지운다
+    } else if (!was) {  // 번호를 모르는 옛 도우미: 지난 목록이 없으면 조용히
+      if (b.need > 0) notify_decision(b, 0, true);
+    } else if (b.need > was->need) {  // 결정 수가 늘 때만, 0 이 되면 지운다
       notify_decision(b, 0, false);
       fresh = true;
     }
@@ -728,6 +732,15 @@ static void check_decisions(bool ok, bool cut) {
     if (find_bot(seen[j].id)) continue;
     tag_of(tag, sizeof(tag), seen[j].id, -1);
     quickpanel_resolve(tag);
+  }
+  if (told_dirty || !told_known) {
+    told_known = true;
+    Preferences prefs;
+    if (prefs.begin("deck")) {
+      prefs.putBytes("told", told, sizeof(int) * ORCA_TOLD);
+      prefs.putUChar("told_n", told_n);  // 0 이어도 남겨 "기록 있음"을 안다
+      prefs.end();
+    }
   }
   if (ring) alerts_sound("limit_warn");  // 기기 스피커가 없으면 PC 도우미가 낸다 (companion/sounds.py)
   memcpy(seen, bots, sizeof(Bot) * bot_n);
@@ -920,9 +933,19 @@ void orcabot_build(lv_obj_t *panel) {
   seen = (Bot *)ps_calloc(MAX_BOTS, sizeof(Bot));
   chat = (Chat *)ps_calloc(1, sizeof(Chat));
   chat_in = (Chat *)ps_calloc(1, sizeof(Chat));
-  if (!bots || !seen || !chat || !chat_in) {
+  told = (int *)ps_calloc(ORCA_TOLD, sizeof(int));
+  if (!bots || !seen || !chat || !chat_in || !told) {
     bots = nullptr;  // 봇 탭 없이 간다 (세션 화면은 그대로)
     return;
+  }
+  Preferences prefs;  // 알린 결정 번호 (check_decisions). 없으면 처음 켬: 첫 목록은 기준으로만
+  if (prefs.begin("deck", true)) {
+    int n = prefs.getUChar("told_n", 0xFF);
+    if (n <= ORCA_TOLD && prefs.getBytes("told", told, sizeof(int) * ORCA_TOLD) == sizeof(int) * ORCA_TOLD) {
+      told_n = n;
+      told_known = true;
+    }
+    prefs.end();
   }
   for (int i = 0; i < 2; i++) {
     // 탭은 상태줄 안에 둔다 (S31 처럼 '< ORCA [봇][세션]' 한 줄). 자리는 ui.cpp 가 orcabot_place_tabs 로 정한다

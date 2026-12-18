@@ -12,10 +12,27 @@ inline bool orca_has_num(const int *d, int dn, int n) {
   return false;
 }
 
-// 결정 n 이 지난 목록에 없던 새 결정인가. 번호를 모르던 옛 도우미 목록과 비교할 때는 결정 수가 늘 때만 새것으로 본다
-inline bool orca_decision_new(const int *was_d, int was_dn, bool was_has_d, int was_need, int need, int n) {
-  if (was_has_d) return !orca_has_num(was_d, was_dn, n);
-  return need > was_need;
+#define ORCA_TOLD 64  // 알린 결정 번호 기록 (봇 전체, 오래된 것부터 버린다). 재부팅해도 NVS deck/told 에 남긴다 (S31 DECK_TOLD)
+
+// 결정 번호 n 을 알린 기록에 넣는다. 처음 보는 번호면 true
+inline bool orca_tell(int *told, int *count, int n) {
+  if (orca_has_num(told, *count, n)) return false;
+  if (*count == ORCA_TOLD) {
+    for (int k = 1; k < ORCA_TOLD; k++) told[k - 1] = told[k];
+    --*count;
+  }
+  told[(*count)++] = n;
+  return true;
+}
+
+// 봇 줄의 결정 n 을 어떻게 알릴까. 알린 기록(told)에 없는 번호는 켠 뒤 첫 목록, ORCA 를 못 읽다 다시 읽은 목록,
+// 다시 연결된 뒤, 새로 나온 봇 줄이어도 소리·팝업으로 알린다 (S31 PR #86). 기록이 아예 없는 첫 설치(known 거짓)만 기준으로 쓴다.
+// shown: 지난 목록에 있던 결정 (알림함에 이미 있다)
+enum class OrcaAlert { None, Quiet, Ring };
+inline OrcaAlert orca_decision_alert(int *told, int *count, bool known, bool shown, int n) {
+  bool fresh = orca_tell(told, count, n) && known;
+  if (fresh) return OrcaAlert::Ring;
+  return shown ? OrcaAlert::None : OrcaAlert::Quiet;  // 알린 결정이 알림함에 없으면 (켠 뒤, 끊겨 지운 뒤) 조용히 다시 넣는다
 }
 
 // PC 연결이 limit_ms 넘게 끊겼는가. 끊긴 때(*lost_at, 0 이면 연결됨)를 기록하고, 끊긴 동안 한 번만 true (*done).
