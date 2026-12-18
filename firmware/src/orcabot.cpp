@@ -65,8 +65,7 @@ struct Chat {
 // 내부 RAM 을 아끼려고 PSRAM 에 둔다 (orcabot_build)
 static Bot *bots, *seen;
 static int bot_n, seen_n;
-static bool seen_ok;
-static bool rejoin;  // PC 연결이 끊겨 결정을 지웠다. 다시 받은 첫 목록의 결정은 조용히 알림함에 넣는다
+static bool seen_ok;  // seen 이 비교 기준이다. false 면 다음 목록의 결정은 조용히 알림함에만 넣는다 (켠 뒤 첫 목록, PC 연결이 끊겨 지운 뒤)
 static uint32_t pc_lost_at;
 static bool pc_lost_done;
 static Chat *chat, *chat_in;
@@ -644,7 +643,7 @@ static void redraw() {
 
 // 새 결정은 알림함(종)에 결정마다 하나씩 남기고, 누르거나 풀릴 때까지 남는 가운데 팝업과 알림음(S31 결정 대기와 같은 limit_warn)을 낸다.
 // 어디서든 풀리면 알림함·종 수·팝업·알림 기록에서 지운다 (S31 PR #19). 권한 요청 띠와 빠른 답은 쓰지 않는다.
-// 처음 받은 목록과 새로 생긴 봇은 알리지 않는다. 목록을 못 읽었거나 잘렸으면 풀렸다고 보지 않는다
+// 기준이 없는 결정(켠 뒤 첫 목록, 목록에 새로 나온 봇)은 소리·팝업 없이 알림함에만 넣는다. 목록을 못 읽었거나 잘렸으면 풀렸다고 보지 않는다
 static void tag_of(char *out, size_t size, const char *id, int n) {
   if (n >= 0) snprintf(out, size, "%s#%d;", id, n);
   else snprintf(out, size, "%s#", id);  // 그 봇의 결정 알림 모두
@@ -664,7 +663,7 @@ static void notify_decision(const Bot &b, int n, bool quiet) {
 }
 
 // PC 연결이 1분 넘게 끊겼다: 그동안 Orca 에서 답한 결정은 전해지지 않으므로 봇 결정 알림(알림함·종 수·알림 기록·팝업)과
-// 봇 줄의 "결정 N", 결정 창을 지운다. 본 결정 기준도 비워 다시 받은 첫 목록은 기준으로만 쓴다 (다시 울리지 않는다)
+// 봇 줄의 "결정 N", 결정 창을 지운다. 본 결정 기준도 비워 다시 받은 첫 목록의 결정은 조용히 알림함에 다시 넣는다 (다시 울리지 않는다)
 static void forget_decisions() {
   quickpanel_resolve("bot_");  // 꼬리표 "bot_xxxxxxxx#번호;" 인 봇 결정 알림만. 다른 알림은 그대로
   for (int i = 0; i < bot_n; i++) {
@@ -678,24 +677,26 @@ static void forget_decisions() {
   decide_sig[0] = 0;
   chat_version++;
   seen_ok = false;
-  rejoin = true;
   redraw();
 }
 
 static void check_decisions(bool ok, bool cut) {
   char tag[32];
-  if (!ok) {
-    seen_ok = false;
-    return;
-  }
+  // ORCA 를 잠깐 못 읽은 목록은 기준(seen)을 지우지 않는다. 지우면 그동안 생긴 결정이 다음 목록의 기준으로 묻혀
+  // 알림함·팝업·소리가 모두 빠졌다 (2026-12-19)
+  if (!ok) return;
   bool ring = false;
-  for (int i = 0; seen_ok && i < bot_n; i++) {
+  for (int i = 0; i < bot_n; i++) {
     Bot &b = bots[i];
     const Bot *was = nullptr;
-    for (int j = 0; j < seen_n && !was; j++) {
+    for (int j = 0; seen_ok && j < seen_n && !was; j++) {
       if (strcmp(seen[j].id, b.id) == 0) was = &seen[j];
     }
-    if (!was) continue;
+    if (!was) {  // 기준이 없다: 켠 뒤 첫 목록(도우미·펌웨어를 다시 켠 사이 온 결정 포함), PC 연결이 끊겨 지운 뒤, 새로 나온 봇
+      for (int k = 0; b.has_d && k < b.dn; k++) notify_decision(b, b.d[k], true);
+      if (!b.has_d && b.need > 0) notify_decision(b, 0, true);
+      continue;
+    }
     b.asked_at = was->asked_at;
     bool fresh = false;  // 이번에 새 결정을 알렸다
     if (b.has_d) {
@@ -728,13 +729,6 @@ static void check_decisions(bool ok, bool cut) {
     tag_of(tag, sizeof(tag), seen[j].id, -1);
     quickpanel_resolve(tag);
   }
-  // PC 연결이 끊겨 지웠다가 다시 받은 첫 목록: 아직 남은 결정은 소리·팝업 없이 알림함에만 다시 넣는다
-  for (int i = 0; !seen_ok && rejoin && i < bot_n; i++) {
-    const Bot &b = bots[i];
-    for (int k = 0; b.has_d && k < b.dn; k++) notify_decision(b, b.d[k], true);
-    if (!b.has_d && b.need > 0) notify_decision(b, 0, true);
-  }
-  rejoin = false;
   if (ring) alerts_sound("limit_warn");  // 기기 스피커가 없으면 PC 도우미가 낸다 (companion/sounds.py)
   memcpy(seen, bots, sizeof(Bot) * bot_n);
   seen_n = bot_n;

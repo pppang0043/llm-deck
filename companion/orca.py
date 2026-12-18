@@ -1110,8 +1110,11 @@ class Orca:
                 self.answered |= {k for k in keys if k[2] in marks}
                 bot["items"] = [i for i in raw if (bot["id"], *self._question_key(i)) not in self.answered]
         bot["need"] = len(bot["items"] or [])
-        if was is not None and was != bot["need"]:  # 결정 수가 바뀐 시각 (가짜 "결정 대기"를 기록으로 맞춰 보게)
-            print(f"[orca] {time.strftime('%H:%M:%S')} {bot['name']} 결정 {was} → {bot['need']}")
+        # 결정 수가 바뀌었거나 새 질문이 온 시각 (ORCA needs-you 기록과 맞춰 빠진 알림을 찾게). 수가 같아도 새 질문이면 남긴다
+        fresh = {self._question_key(i) for i in bot["items"] or []} - {self._question_key(i) for i in old_items or []}
+        if was is not None and (was != bot["need"] or fresh):
+            asked = f" (새 질문 #{', #'.join(str(n) for n, _ in sorted(fresh, key=str))})" if fresh else ""
+            print(f"[orca] {time.strftime('%H:%M:%S')} {bot['name']} 결정 {was} → {bot['need']}{asked}")
 
     def _add_bots(self, rows: list, handles: dict) -> set[str]:
         """ORCA 봇을 목록 맨 앞에 넣는다 (봇 제어가 세션보다 먼저다, 2026-11-27 오너). 모든 봇의 handle("bot:<이름>")을
