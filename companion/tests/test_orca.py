@@ -1095,6 +1095,63 @@ def test_answer_refused_when_s31_answered(o, monkeypatch):
     assert third._read()["list"][0]["n"] == 0
 
 
+def owned_item_run(calls, reads, chats=None):
+    """결정 1 을 Home(h1)이 아닌 채팅 c2 가 가진 봇. reads: 채팅 id -> entries (None 이면 읽기 실패)"""
+    run = bot_run(MAIN_TERM, calls)
+    item = {"number": 1, "title": "항목1", "chat": {"kind": "chat", "id": "c2"},
+            "question": {"eventId": "e42", "question": "어느 쪽?", "options": [{"label": "A"}, {"label": "B"}]}}
+
+    def run2(*a, **k):
+        got = run(*a, **k)
+        if a[:3] == ("bot", "item", "list"):
+            return {"items": [item]}
+        if a[:2] == ("bot", "chats") and chats is not None:
+            return chats[0]
+        if a[:2] == ("agent", "read"):
+            return None if reads.get(a[2], []) is None else {"entries": reads.get(a[2], [])}
+        return got
+    return run2
+
+
+MARKED = [{"kind": "message", "role": "user",
+           "text": f"──── From: S31-DECK ({orca.BOT_SENDER}) (handoff) ────\nSubject: 결정 1: A\n…\n[q:e42]"}]
+CLOSED = {"chats": [{"id": "h1", "home": True}, {"id": "c2", "home": False, "closed": True}]}
+GONE = {"chats": [{"id": "h1", "home": True}]}
+
+
+@pytest.mark.parametrize("chats, marked", [(None, "c2"), (CLOSED, "h1"), (GONE, "h1")])
+def test_answer_mark_found_in_item_chat(o, chats, marked):
+    # --item 의 답은 항목을 가진 채팅에, 그 채팅이 닫혔거나 없으면 Home 에 들어간다. 토스 프론트가 답한 표식을 거기서 찾는다
+    calls, reads = [], {}
+    o._run = owned_item_run(calls, reads, chats and [chats])
+    o._read()
+    assert o.bots[0]["need"] == 1
+    reads[marked] = MARKED
+    assert o._send_choice("bot_13ee4d72", "bot:IOT", 1, {"q": "어느 쪽?", "o": ["A", "B"]}, 1, "기기")[0] is False
+    assert not any(c[0] == "orchestration" for c in calls) and o.bots[0]["need"] == 0
+    # 누르지 않은 도우미도 정기 읽기에서 뺀다
+    other = orca.Orca({"enabled": False})
+    other._run = o._run
+    other._read()
+    assert other.bots[0]["need"] == 0
+
+
+def test_answer_not_sent_when_chat_unread(o):
+    # 이미 답했는지 모르면 보내지 않는다. 결정은 남아 다시 누를 수 있다
+    calls, reads, chats = [], {"c2": None}, [None]
+    o._run = owned_item_run(calls, reads, chats)
+    chats[0] = {"chats": [{"id": "h1", "home": True}, {"id": "c2", "home": False}]}
+    o._read()
+    choose = lambda: o._send_choice("bot_13ee4d72", "bot:IOT", 1, {"q": "어느 쪽?", "o": ["A", "B"]}, 0, "기기")
+    why = "이미 답했는지 확인하지 못해 보내지 않았습니다"
+    assert choose() == (False, why)
+    reads["c2"], known, chats[0] = [], chats[0], None  # 채팅 목록을 못 읽어도 어느 채팅인지 모른다
+    assert choose() == (False, why)
+    assert not any(c[0] == "orchestration" for c in calls) and o.bots[0]["need"] == 1
+    chats[0] = known
+    assert choose() == (True, "")
+
+
 def test_new_question_logged_even_if_count_same(o, capsys):
     # 2026-12-19: 결정 수만 기록하면 답한 직후 같은 수로 온 새 질문이 기록에 없어 ORCA needs-you 와 맞춰 볼 수 없었다
     listed = {"items": [needs_you(2, "e10")]}

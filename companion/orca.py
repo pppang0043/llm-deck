@@ -971,21 +971,39 @@ class Orca:
             if key in self.sending:
                 return None, "다른 곳에서 답을 보내는 중입니다"
             self.sending.add(key)
-        # 다른 PC 의 도우미도 같은 봇에 답할 수 있다 (Mac 과 Windows). 서로의 sending 은 모르므로, 보내기 직전에 봇 홈 채팅에서
+        # 다른 PC 의 도우미도 같은 봇에 답할 수 있다 (Mac 과 Windows). 서로의 sending 은 모르므로, 보내기 직전에 그 항목의 채팅에서
         # 같은 질문 표식([q:eventId])이 붙은 우리 답을 찾는다. shortcut: 두 PC 가 1초 안쪽으로 함께 누르면 둘 다 갈 수 있다
-        if self._answered_in_chat(bot, key[2]):
-            with self.answer_lock:
-                self.sending.discard(key)
+        seen = self._answered_in_chat(bot, raw)
+        if seen is False:
+            return key, ""
+        with self.answer_lock:
+            self.sending.discard(key)
+            if seen:
                 self.answered.add(key)
                 self._mark_answered(handle, number)
-            return None, "다른 PC 에서 이미 답한 결정입니다"
-        return key, ""
+        return None, "다른 PC 에서 이미 답한 결정입니다" if seen else "이미 답했는지 확인하지 못해 보내지 않았습니다"
 
-    def _answered_in_chat(self, bot: dict, event: str | None) -> bool:
-        if not event or not bot.get("home"):
+    @staticmethod
+    def _item_chat(chats: list, item: dict) -> str | None:
+        """항목의 답이 들어가는 채팅 id: 항목을 가진 채팅, 닫혔거나 없으면 Home (orca orchestration send --item 과 같다)"""
+        owner = (item.get("chat") or {}).get("id")
+        if owner and any(c.get("id") == owner and not c.get("closed") for c in chats):
+            return owner
+        return next((c.get("id") for c in chats if c.get("home")), None)
+
+    def _answered_in_chat(self, bot: dict, item: dict) -> bool | None:
+        """채팅을 읽지 못해 모르면 None. 채팅 목록은 그사이 열리고 닫혔을 수 있어 새로 읽는다"""
+        event = self._question_key(item)[1]
+        if not event:
             return False
-        got = self._run("agent", "read", bot["home"], "--limit", "40")
-        return event in answered_marks((got or {}).get("entries", []))
+        chats = self._run("bot", "chats", "--bot", bot["name"])
+        if chats is None:
+            return None
+        chat = self._item_chat(chats.get("chats", []), item)
+        if not chat:
+            return False
+        got = self._run("agent", "read", chat, "--limit", "100")
+        return None if got is None else event in answered_marks(got.get("entries", []))
 
     def _release(self, key: tuple, handle: str, number: int, ok: bool) -> None:
         with self.answer_lock:
@@ -1092,11 +1110,12 @@ class Orca:
             read = self._run("agent", "read", bot["home"], "--limit", "100") if bot["home"] else None
             bot["m"] = chat_messages(read.get("entries", [])) if read is not None else before_m.get(bot["id"], [])
             # 다른 PC 의 도우미가 답한 결정(채팅의 [q:eventId])은 봇이 처리하기 전이라도 뺀다 (Mac·Windows 화면이 함께 맞는다)
-            self._read_items(bot, before.get(bot["id"]), was, answered_marks((read or {}).get("entries", [])))
+            self._read_items(bot, before.get(bot["id"]), was, chats, {bot["home"]: read})
         self.bots = bots
 
-    def _read_items(self, bot: dict, old_items, was, marks: set[str] = frozenset()) -> None:
-        """봇의 Needs you 항목을 읽어 bot["items"], bot["need"] 에 둔다."""
+    def _read_items(self, bot: dict, old_items, was, chats: list = (), reads: dict | None = None) -> None:
+        """봇의 Needs you 항목을 읽어 bot["items"], bot["need"] 에 둔다.
+        chats 를 주면 항목의 채팅에서 이미 답한 표식도 찾는다. reads: 이미 읽은 채팅 (id -> agent read 결과)"""
         items = self._run("bot", "item", "list", "--bot", bot["name"], "--status", "needs-you")
         # 한 번 못 읽었다고 결정 0 으로 보내면 다음에 다시 늘어 기기가 새 결정으로 알고 진동한다.
         # 처음부터 못 읽었으면 None(모름): 그 봇 줄은 보내지 않는다 (새로 생긴 줄은 기기가 알리지 않는다)
@@ -1105,9 +1124,18 @@ class Orca:
         else:
             raw = [i for i in items.get("items", []) if isinstance(i, dict) and i.get("question")]  # 답할 질문이 있는 것만
             keys = {(bot["id"], *self._question_key(i)) for i in raw}
+            reads, marked = dict(reads or {}), set()
+            for i in raw:
+                key, chat = (bot["id"], *self._question_key(i)), self._item_chat(chats, i)
+                if not chat or not key[2] or key in self.answered:
+                    continue
+                if chat not in reads:
+                    reads[chat] = self._run("agent", "read", chat, "--limit", "100")
+                if key[2] in answered_marks((reads[chat] or {}).get("entries", [])):
+                    marked.add(key)
             with self.answer_lock:
                 self.answered = {a for a in self.answered if a[0] != bot["id"] or a in keys}  # ORCA 가 따라오면 지운다
-                self.answered |= {k for k in keys if k[2] in marks}
+                self.answered |= marked
                 bot["items"] = [i for i in raw if (bot["id"], *self._question_key(i)) not in self.answered]
         bot["need"] = len(bot["items"] or [])
         # 결정 수가 바뀌었거나 새 질문이 온 시각 (ORCA needs-you 기록과 맞춰 빠진 알림을 찾게). 수가 같아도 새 질문이면 남긴다
